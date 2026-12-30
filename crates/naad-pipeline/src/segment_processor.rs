@@ -1,11 +1,12 @@
 use std::path::PathBuf;
+use std::sync::Arc;
 
 use chrono::Utc;
 use naad_core::{
     AudioSegment, AudioSource, SegmentKind, Store, TranscriptSegment,
 };
 use naad_extract::{extract_transcript, ExtractionResult};
-use naad_providers::{ProviderRegistry, TranscribeInput, TranscribeOutput};
+use naad_providers::{LanguageModel, SpeechToText, TranscribeInput, TranscribeOutput};
 use tracing::info;
 use uuid::Uuid;
 
@@ -24,29 +25,9 @@ pub struct PreparedSegment {
     pub extracted: ExtractionResult,
 }
 
-pub async fn process_segment(
-    store: &Store,
-    providers: &ProviderRegistry,
-    job: SegmentJob,
-) -> anyhow::Result<bool> {
-    let stt_out = providers
-        .stt
-        .transcribe(TranscribeInput {
-            samples: job.samples.clone(),
-            sample_rate: job.sample_rate,
-            source: job.source,
-            wav_path: Some(job.wav_path.to_string_lossy().into_owned()),
-        })
-        .await?;
-
-    let (prepared, degraded) = prepare_and_extract(providers, job, stt_out).await?;
-    commit_prepared_segment(store, prepared)?;
-    Ok(degraded)
-}
-
-/// STT metadata + LLM extraction without holding the Store mutex (`Store` is not `Send`).
+/// STT metadata + LLM extraction without holding provider registry locks across await.
 pub async fn prepare_and_extract(
-    providers: &ProviderRegistry,
+    llm: Arc<dyn LanguageModel>,
     job: SegmentJob,
     stt_out: TranscribeOutput,
 ) -> anyhow::Result<(PreparedSegment, bool)> {
@@ -73,7 +54,7 @@ pub async fn prepare_and_extract(
         started_at: started,
         confidence: stt_out.confidence,
     };
-    let outcome = extract_transcript(providers.llm.as_ref(), &transcript).await;
+    let outcome = extract_transcript(llm.as_ref(), &transcript).await;
     Ok((
         PreparedSegment {
             audio,
@@ -113,11 +94,10 @@ fn persist_extraction(store: &Store, extracted: ExtractionResult) -> anyhow::Res
 }
 
 pub async fn process_segment_parts(
-    providers: &ProviderRegistry,
+    stt: Arc<dyn SpeechToText>,
     job: SegmentJob,
 ) -> anyhow::Result<(SegmentJob, TranscribeOutput)> {
-    let stt_out = providers
-        .stt
+    let stt_out = stt
         .transcribe(TranscribeInput {
             samples: job.samples.clone(),
             sample_rate: job.sample_rate,

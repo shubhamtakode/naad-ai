@@ -127,6 +127,7 @@ Copy the example and adjust **absolute or correct relative paths** to your model
 
 ```bash
 cp config.example.toml "$NAAD_DATA_DIR/config.toml"
+# Edit model paths — use absolute paths or paths relative to NAAD_DATA_DIR (e.g. models/en-ru-uk.tzf after mkdir $NAAD_DATA_DIR/models)
 ```
 
 Minimum `[providers]` section:

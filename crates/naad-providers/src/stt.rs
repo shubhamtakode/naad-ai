@@ -27,6 +27,13 @@ pub trait SpeechToText: Send + Sync {
     fn ready(&self) -> bool {
         true
     }
+    fn not_ready_message(&self) -> Option<String> {
+        if self.ready() {
+            None
+        } else {
+            Some(format!("STT provider \"{}\" is not ready", self.id()))
+        }
+    }
     async fn transcribe(&self, input: TranscribeInput) -> anyhow::Result<TranscribeOutput>;
 }
 
@@ -53,6 +60,10 @@ impl SpeechToText for UnavailableStt {
 
     fn ready(&self) -> bool {
         false
+    }
+
+    fn not_ready_message(&self) -> Option<String> {
+        Some(self.reason.clone())
     }
 
     async fn transcribe(&self, _input: TranscribeInput) -> anyhow::Result<TranscribeOutput> {
@@ -127,6 +138,10 @@ impl SpeechToText for WhisperCliStt {
 
     fn ready(&self) -> bool {
         self.missing_reason().is_none()
+    }
+
+    fn not_ready_message(&self) -> Option<String> {
+        self.missing_reason()
     }
 
     async fn transcribe(&self, input: TranscribeInput) -> anyhow::Result<TranscribeOutput> {
@@ -225,6 +240,14 @@ impl SpeechToText for TinyasrStt {
         self.models.is_some()
     }
 
+    fn not_ready_message(&self) -> Option<String> {
+        if self.ready() {
+            None
+        } else {
+            Some(self.error.clone())
+        }
+    }
+
     async fn transcribe(&self, input: TranscribeInput) -> anyhow::Result<TranscribeOutput> {
         let models = self
             .models
@@ -304,7 +327,19 @@ pub(crate) fn words_to_text(words: &[tinyasr::Word]) -> String {
     text.trim().to_string()
 }
 
-pub fn build_stt(cfg: &NaadConfig) -> Box<dyn SpeechToText> {
+/// Relative model paths resolve against `data_dir` first, then the process CWD.
+pub fn resolve_provider_path(data_dir: &std::path::Path, p: &std::path::Path) -> std::path::PathBuf {
+    if p.is_absolute() {
+        return p.to_path_buf();
+    }
+    let in_data = data_dir.join(p);
+    if in_data.exists() {
+        return in_data;
+    }
+    p.to_path_buf()
+}
+
+pub fn build_stt(cfg: &NaadConfig, data_dir: &std::path::Path) -> Arc<dyn SpeechToText> {
     match cfg.providers.stt.as_str() {
         "whisper_cli" => {
             let binary = cfg
@@ -312,53 +347,61 @@ pub fn build_stt(cfg: &NaadConfig) -> Box<dyn SpeechToText> {
                 .stt_whisper_cli
                 .clone()
                 .unwrap_or_else(|| std::path::PathBuf::from("whisper"));
-            let model = cfg
-                .providers
-                .stt_whisper_model
-                .clone()
-                .unwrap_or_else(|| std::path::PathBuf::from("models/ggml-base.en.bin"));
-            Box::new(WhisperCliStt { binary, model })
+            let model = resolve_provider_path(
+                data_dir,
+                &cfg
+                    .providers
+                    .stt_whisper_model
+                    .clone()
+                    .unwrap_or_else(|| std::path::PathBuf::from("models/ggml-base.en.bin")),
+            );
+            Arc::new(WhisperCliStt { binary, model })
         }
-        "tinyasr" => build_tinyasr(cfg),
+        "tinyasr" => build_tinyasr(cfg, data_dir),
         "local_echo" => {
             warn!("providers.stt = local_echo — dev/test only; not suitable for production use");
-            Box::new(EchoStt)
+            Arc::new(EchoStt)
         }
         other => {
             warn!(
                 provider = other,
                 "unknown STT provider; defaulting to tinyasr (set providers.stt explicitly)"
             );
-            build_stt(&NaadConfig {
-                providers: naad_core::ProviderConfig {
-                    stt: "tinyasr".into(),
-                    ..cfg.providers.clone()
+            build_stt(
+                &NaadConfig {
+                    providers: naad_core::ProviderConfig {
+                        stt: "tinyasr".into(),
+                        ..cfg.providers.clone()
+                    },
+                    ..Default::default()
                 },
-                ..Default::default()
-            })
+                data_dir,
+            )
         }
     }
 }
 
 #[cfg(not(feature = "tinyasr"))]
-fn build_tinyasr(_cfg: &NaadConfig) -> Box<dyn SpeechToText> {
-    Box::new(UnavailableStt::new(
+fn build_tinyasr(_cfg: &NaadConfig, _data_dir: &std::path::Path) -> Arc<dyn SpeechToText> {
+    Arc::new(UnavailableStt::new(
         "tinyasr",
         "Naad was built without the `tinyasr` Cargo feature; rebuild with `cargo build --features tinyasr`",
     ))
 }
 
 #[cfg(feature = "tinyasr")]
-fn build_tinyasr(cfg: &NaadConfig) -> Box<dyn SpeechToText> {
+fn build_tinyasr(cfg: &NaadConfig, data_dir: &std::path::Path) -> Arc<dyn SpeechToText> {
     let (Some(model), Some(vad)) = (
         cfg.providers.stt_tinyasr_model.as_ref(),
         cfg.providers.stt_tinyasr_vad.as_ref(),
     ) else {
-        return Box::new(UnavailableStt::new(
+        return Arc::new(UnavailableStt::new(
             "tinyasr",
             "Set providers.stt_tinyasr_model and providers.stt_tinyasr_vad to absolute paths (see docs/TINYASR.md)",
         ));
     };
+    let model = resolve_provider_path(data_dir, model);
+    let vad = resolve_provider_path(data_dir, vad);
     let lang = cfg
         .providers
         .stt_tinyasr_lang
@@ -366,11 +409,11 @@ fn build_tinyasr(cfg: &NaadConfig) -> Box<dyn SpeechToText> {
         .unwrap_or_else(|| "en".into());
     let beam = cfg.providers.stt_tinyasr_beam.unwrap_or(4) as usize;
     let threads = cfg.providers.stt_tinyasr_threads.unwrap_or(1) as usize;
-    let stt = TinyasrStt::from_paths(model, vad, lang, beam, threads);
+    let stt = TinyasrStt::from_paths(&model, &vad, lang, beam, threads);
     if stt.ready() {
-        Box::new(stt)
+        Arc::new(stt)
     } else {
-        Box::new(UnavailableStt::new("tinyasr", stt.error.clone()))
+        Arc::new(UnavailableStt::new("tinyasr", stt.error.clone()))
     }
 }
 

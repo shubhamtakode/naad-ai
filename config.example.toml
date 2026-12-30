@@ -24,9 +24,10 @@ stt = "tinyasr"
 llm = "ollama"
 notifier = "desktop"     # or "log"
 
-# tinyasr — gunzip .tzf.gz from HuggingFace; Silero VAD onnx (docs/TINYASR.md)
-stt_tinyasr_model = "models/en-ru-uk.tzf"
-stt_tinyasr_vad = "models/silero_vad.onnx"
+# tinyasr — use absolute paths, or paths under NAAD_DATA_DIR (e.g. $NAAD_DATA_DIR/models/...)
+# Download: gunzip .tzf.gz from HuggingFace; Silero VAD onnx (docs/TINYASR.md)
+stt_tinyasr_model = "/full/path/to/models/en-ru-uk.tzf"
+stt_tinyasr_vad = "/full/path/to/models/silero_vad.onnx"
 stt_tinyasr_lang = "en"
 stt_tinyasr_beam = 4
 stt_tinyasr_threads = 2

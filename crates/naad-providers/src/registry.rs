@@ -1,3 +1,6 @@
+use std::path::Path;
+use std::sync::Arc;
+
 use naad_core::NaadConfig;
 
 use crate::llm::{build_llm, LanguageModel};
@@ -12,16 +15,15 @@ pub struct ProviderHealth {
 }
 
 pub struct ProviderRegistry {
-    pub stt: Box<dyn SpeechToText>,
-    pub llm: Box<dyn LanguageModel>,
+    pub stt: Arc<dyn SpeechToText>,
+    pub llm: Arc<dyn LanguageModel>,
     pub notifier: Box<dyn Notifier>,
-    /// Legacy UI flag: true when not using the recommended local AI stack end-to-end.
     pub offline_local_mode: bool,
 }
 
 impl ProviderRegistry {
-    pub fn from_config(cfg: &NaadConfig) -> Self {
-        let stt = build_stt(cfg);
+    pub fn from_config(cfg: &NaadConfig, data_dir: &Path) -> Self {
+        let stt = build_stt(cfg, data_dir);
         let offline_local_mode = !stt.ready()
             || cfg.providers.llm != "ollama"
             || cfg.providers.stt == "local_echo";
@@ -43,10 +45,11 @@ impl ProviderRegistry {
         let mut warnings = Vec::new();
         let stt_ready = self.stt.ready();
         if !stt_ready && cfg.providers.stt != "local_echo" {
-            warnings.push(format!(
-                "STT provider \"{}\" is not ready — install model files (docs/INSTALLATION.md)",
-                self.stt.id()
-            ));
+            let detail = self
+                .stt
+                .not_ready_message()
+                .unwrap_or_else(|| format!("STT provider \"{}\" is not ready", self.stt.id()));
+            warnings.push(format!("{detail} — see docs/INSTALLATION.md"));
         }
         if cfg.providers.stt == "local_echo" {
             warnings.push(
@@ -55,13 +58,12 @@ impl ProviderRegistry {
             );
         }
 
-        let mut llm_ready = self.llm.is_reachable().await;
+        let llm_ready = self.llm.is_reachable().await;
         if cfg.providers.llm == "ollama" && !llm_ready {
             warnings.push(
-                "Ollama is not reachable — extraction will use regex fallback (degraded_mode). Install Ollama and pull a model (docs/INSTALLATION.md)".into(),
+                "Ollama is not reachable or the configured model is missing — pull the model listed in config (docs/INSTALLATION.md)".into(),
             );
         } else if cfg.providers.llm == "heuristic" {
-            llm_ready = false;
             warnings.push(
                 "providers.llm = heuristic — task/event extraction uses regex fallback only"
                     .into(),

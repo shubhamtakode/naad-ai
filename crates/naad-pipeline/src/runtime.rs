@@ -20,13 +20,25 @@ enum CaptureStartAction {
     AlreadyListening,
 }
 
+#[derive(Debug, Clone)]
+pub struct SttNotReady {
+    pub message: String,
+}
+
+impl std::fmt::Display for SttNotReady {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(f, "{}", self.message)
+    }
+}
+
+impl std::error::Error for SttNotReady {}
 pub struct NaadRuntime {
     pub data_dir: PathBuf,
     pub config: Arc<RwLock<NaadConfig>>,
     pub store: Arc<Mutex<Store>>,
     pub providers: Arc<RwLock<ProviderRegistry>>,
     pub listening: Arc<RwLock<ListeningState>>,
-    /// True when task/event extraction fell back to regex/heuristic (Ollama offline or bad JSON).
+    /// True when the most recent segment used regex extraction fallback.
     pub degraded_mode: Arc<RwLock<bool>>,
     session_id: Arc<Mutex<Option<Uuid>>>,
     capture: Arc<std::sync::Mutex<Option<CaptureController>>>,
@@ -41,7 +53,7 @@ impl NaadRuntime {
         let store = Store::open(&data_dir)?;
         let session = store.active_session()?.map(|s| s.id);
         Ok(Self {
-            providers: Arc::new(RwLock::new(ProviderRegistry::from_config(&cfg))),
+            providers: Arc::new(RwLock::new(ProviderRegistry::from_config(&cfg, &data_dir))),
             config: Arc::new(RwLock::new(cfg)),
             store: Arc::new(Mutex::new(store)),
             listening: Arc::new(RwLock::new(ListeningState::Paused)),
@@ -65,10 +77,6 @@ impl NaadRuntime {
                 llm = providers.llm.id(),
                 "local AI providers ready"
             );
-        }
-        if !health.llm_ready {
-            let mut deg = self.degraded_mode.write().await;
-            *deg = true;
         }
     }
 
@@ -108,10 +116,11 @@ impl NaadRuntime {
             let providers = self.providers.read().await;
             let cfg = self.config.read().await;
             if cfg.providers.stt != "local_echo" && !providers.stt.ready() {
-                anyhow::bail!(
-                    "Speech-to-text is not ready (provider: {}). Install tinyasr model + VAD — see docs/INSTALLATION.md",
-                    providers.stt.id()
-                );
+                let message = providers
+                    .stt
+                    .not_ready_message()
+                    .unwrap_or_else(|| format!("STT provider \"{}\" is not ready", providers.stt.id()));
+                return Err(anyhow::Error::new(SttNotReady { message }));
             }
         }
         {
@@ -173,24 +182,14 @@ impl NaadRuntime {
                                     SegmentKind::Meeting
                                 },
                             };
-                            let transcribed = {
-                                let providers = providers.read().await;
-                                process_segment_parts(&providers, job).await
+                            let (stt, llm) = {
+                                let guard = providers.read().await;
+                                (guard.stt.clone(), guard.llm.clone())
                             };
+                            let transcribed = process_segment_parts(stt, job).await;
                             match transcribed {
-                                Ok((job, stt_out)) => {
-                                    if stt_out.text.trim().is_empty() {
-                                        continue;
-                                    }
-                                    let providers_guard = providers.read().await;
-                                    let prepared = prepare_and_extract(
-                                        &providers_guard,
-                                        job,
-                                        stt_out,
-                                    )
-                                    .await;
-                                    drop(providers_guard);
-                                    match prepared {
+                                Ok((job, stt_out)) if !stt_out.text.trim().is_empty() => {
+                                    match prepare_and_extract(llm, job, stt_out).await {
                                         Ok((prepared, degraded)) => {
                                             let persist_ok = {
                                                 let store = store.lock().unwrap();
@@ -198,14 +197,15 @@ impl NaadRuntime {
                                             };
                                             if let Err(err) = persist_ok {
                                                 error!(%err, "segment persistence failed");
-                                            } else if degraded {
+                                            } else {
                                                 let mut d = degraded_mode.write().await;
-                                                *d = true;
+                                                *d = degraded;
                                             }
                                         }
                                         Err(err) => error!(%err, "segment extraction failed"),
                                     }
                                 }
+                                Ok(_) => {}
                                 Err(err) => error!(%err, "segment processing failed"),
                             }
                         }

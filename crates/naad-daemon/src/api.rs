@@ -11,7 +11,7 @@ use naad_core::{
     export::export_snapshot, save_config, validate_config, TaskStatus, ListeningState, SummaryKind,
 };
 use naad_extract::ask_naad;
-use naad_pipeline::NaadRuntime;
+use naad_pipeline::{NaadRuntime, SttNotReady};
 use naad_providers::ProviderRegistry;
 use serde::{Deserialize, Serialize};
 use tower_http::services::ServeDir;
@@ -83,7 +83,7 @@ async fn status(State(st): State<AppState>) -> impl IntoResponse {
     Json(serde_json::json!({
         "listening": listening,
         "offline_local_mode": providers.offline_local_mode,
-        "degraded_mode": degraded_mode || !health.llm_ready,
+        "degraded_mode": degraded_mode,
         "stt_ready": health.stt_ready,
         "llm_ready": health.llm_ready,
         "stt": providers.stt.id(),
@@ -97,8 +97,8 @@ async fn status(State(st): State<AppState>) -> impl IntoResponse {
 async fn listen_start(
     State(st): State<AppState>,
     headers: HeaderMap,
-) -> Result<StatusCode, AppError> {
-    ensure_mutate_token(&st, &headers)?;
+) -> Result<impl IntoResponse, ListenStartError> {
+    ensure_mutate_token(&st, &headers).map_err(|e| ListenStartError::Other(e.0))?;
     st.runtime.start_listening().await?;
     Ok(StatusCode::NO_CONTENT)
 }
@@ -253,14 +253,9 @@ async fn update_config(
     validate_config(&cfg)?;
     save_config(&st.runtime.data_dir, &cfg)?;
     *st.runtime.config.write().await = cfg.clone();
-    let mut reg = ProviderRegistry::from_config(&cfg);
+    let mut reg = ProviderRegistry::from_config(&cfg, &st.runtime.data_dir);
     reg.refresh_offline_flag(&cfg).await;
     *st.runtime.providers.write().await = reg;
-  let health = st.runtime.providers.read().await.assess_health(&cfg).await;
-    if health.llm_ready {
-        let mut deg = st.runtime.degraded_mode.write().await;
-        *deg = false;
-    }
     Ok(StatusCode::NO_CONTENT)
 }
 
@@ -293,6 +288,35 @@ async fn export_data(
 #[derive(Serialize)]
 struct ErrorBody {
     error: String,
+}
+
+enum ListenStartError {
+    SttNotReady(String),
+    Other(anyhow::Error),
+}
+
+impl From<anyhow::Error> for ListenStartError {
+    fn from(err: anyhow::Error) -> Self {
+        if let Some(nr) = err.downcast_ref::<SttNotReady>() {
+            return ListenStartError::SttNotReady(nr.message.clone());
+        }
+        ListenStartError::Other(err)
+    }
+}
+
+impl IntoResponse for ListenStartError {
+    fn into_response(self) -> axum::response::Response {
+        match self {
+            ListenStartError::SttNotReady(msg) => (
+                StatusCode::SERVICE_UNAVAILABLE,
+                Json(ErrorBody { error: msg }),
+            )
+                .into_response(),
+            ListenStartError::Other(err) => {
+                AppError(err, StatusCode::INTERNAL_SERVER_ERROR).into_response()
+            }
+        }
+    }
 }
 
 pub struct AppError(anyhow::Error, StatusCode);
