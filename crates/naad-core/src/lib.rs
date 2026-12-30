@@ -10,5 +10,8 @@ pub use config::{
     default_data_dir, load_config, save_config, validate_config, NaadConfig, ProviderConfig,
 };
 pub use models::*;
-pub use paths::{provider_path_has_traversal, resolve_provider_asset_path};
+pub use paths::{
+    provider_asset_is_file, provider_path_has_traversal, rebuild_path_without_traversal,
+    resolve_provider_asset_path,
+};
 pub use store::Store;

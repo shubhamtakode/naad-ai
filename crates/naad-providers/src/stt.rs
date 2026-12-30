@@ -1,5 +1,8 @@
 use async_trait::async_trait;
-use naad_core::{provider_path_has_traversal, resolve_provider_asset_path, AudioSource, NaadConfig};
+use naad_core::{
+    provider_asset_is_file, rebuild_path_without_traversal, resolve_provider_asset_path, AudioSource,
+    NaadConfig,
+};
 use tokio::process::Command;
 use tracing::{debug, warn};
 
@@ -192,24 +195,27 @@ impl TinyasrStt {
         beam: usize,
         threads: usize,
     ) -> Self {
-        if provider_path_has_traversal(model) || provider_path_has_traversal(vad) {
+        let Some(model) = rebuild_path_without_traversal(model) else {
             return Self::failed(
-                "tinyasr model/VAD paths must not contain '..' (use absolute paths or paths under the data directory)".into(),
+                "tinyasr ASR model path must not contain '..'".into(),
             );
-        }
-        if !model.is_file() {
+        };
+        let Some(vad) = rebuild_path_without_traversal(vad) else {
+            return Self::failed("tinyasr VAD path must not contain '..'".into());
+        };
+        if !provider_asset_is_file(&model) {
             return Self::failed(format!(
                 "tinyasr ASR model not found at {}",
                 model.display()
             ));
         }
-        if !vad.is_file() {
+        if !provider_asset_is_file(&vad) {
             return Self::failed(format!(
                 "tinyasr VAD model not found at {}",
                 vad.display()
             ));
         }
-        match tinyasr::Models::load_file(model, vad) {
+        match tinyasr::Models::load_file(&model, &vad) {
             Ok(mut m) => {
                 m.set_threads(threads);
                 Self {
@@ -334,14 +340,7 @@ pub(crate) fn words_to_text(words: &[tinyasr::Word]) -> String {
 
 /// Relative model paths resolve under `data_dir` (no `..`); see [`resolve_provider_asset_path`].
 pub fn resolve_provider_path(data_dir: &std::path::Path, p: &std::path::Path) -> std::path::PathBuf {
-    let resolved = resolve_provider_asset_path(data_dir, p);
-    if resolved.exists() {
-        return resolved;
-    }
-    if p.is_absolute() || provider_path_has_traversal(p) {
-        return resolved;
-    }
-    p.to_path_buf()
+    resolve_provider_asset_path(data_dir, p)
 }
 
 pub fn build_stt(cfg: &NaadConfig, data_dir: &std::path::Path) -> Arc<dyn SpeechToText> {
