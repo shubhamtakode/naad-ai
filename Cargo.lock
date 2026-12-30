@@ -1243,12 +1243,15 @@ name = "naad-extract"
 version = "0.1.0"
 dependencies = [
  "anyhow",
+ "async-trait",
  "chrono",
  "naad-core",
  "naad-providers",
  "regex",
  "serde",
  "serde_json",
+ "tokio",
+ "tracing",
  "uuid",
 ]
 

@@ -1,6 +1,6 @@
 # Naad
 
-**Naad** is a cross-platform (Windows and Linux), **local-first** personal AI assistant: an ambient second brain that captures voice and meeting audio, extracts tasks and calendar hints, generates daily summaries, and answers questions over your transcripts—**offline by default**, with opt-in cloud STT/LLM later.
+**Naad** is a cross-platform (Windows and Linux), **local-first** personal AI assistant: an ambient second brain that captures voice and meeting audio, transcribes with on-device models, extracts tasks and calendar hints via a local LLM, generates daily summaries, and answers questions over your transcripts.
 
 ## Architecture (short)
 
@@ -12,30 +12,40 @@
 | `naad-core` | SQLite + FTS memory, TOML config, human-readable export |
 | `naad-providers` | Pluggable STT, LLM, notifications |
 | `naad-audio` | Mic capture, VAD segmentation, WAV storage |
-| `naad-extract` | Heuristic extraction + daily summaries + Ask Naad |
+| `naad-extract` | LLM structured extraction + daily summaries + Ask Naad |
 
 See [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) for diagrams and roadmap. Contributors: [docs/CONTRIBUTING.md](docs/CONTRIBUTING.md) (optional code-graph / MCP setup for token-efficient agent edits).
 
-## Quick start
+## Install (required reading)
 
-**Requirements:** Rust stable (≥ 1.85), Linux: `libasound2-dev` for microphone capture.
+Naad expects **local AI models** for production use:
+
+- **STT:** [tinyasr](docs/TINYASR.md) (`.tzf` + `silero_vad.onnx`)
+- **LLM:** [Ollama](https://ollama.com) (default model `llama3.2`)
+
+**Step-by-step guides:**
+
+- [docs/INSTALLATION.md](docs/INSTALLATION.md) — full walkthrough (models, config, health checks, listen)
+- [docs/install/linux.md](docs/install/linux.md) — Linux prerequisites (`libasound2-dev`, etc.)
+- [docs/install/windows.md](docs/install/windows.md) — Windows toolchain and audio notes
+
+## Quick start (after models are installed)
 
 ```bash
 cargo build --release
-export NAAD_DATA_DIR="${NAAD_DATA_DIR:-/tmp/naad-dev}"
+export NAAD_DATA_DIR="${NAAD_DATA_DIR:-$HOME/.local/share/naad}"
+# Edit $NAAD_DATA_DIR/config.toml — see config.example.toml
 
-# Terminal 1 — API + UI
 ./target/release/naad-daemon
-
-# Terminal 2 — open dashboard (or visit http://127.0.0.1:9473/)
-./target/release/naad ui --no-spawn
+./target/release/naad ui --no-spawn   # http://127.0.0.1:9473/
 ```
+
+Verify AI stack: `curl -s http://127.0.0.1:9473/api/status` (`stt_ready`, `llm_ready`, `degraded_mode`).
 
 ### CLI examples
 
 ```bash
-naad listen start          # start mic capture + pipeline
-naad listen pause
+naad listen start
 naad status
 naad ask "Q3 budget"
 naad summary --kind evening
@@ -43,13 +53,15 @@ naad export
 naad config show
 ```
 
-## Default providers (100% local)
+## Default providers
 
-- **STT:** `local_echo` — confirms capture duration; set `providers.stt = "whisper_cli"` (whisper.cpp binary) or `"tinyasr"` (on-device Rust ASR; build with `--features tinyasr`, see [docs/TINYASR.md](docs/TINYASR.md)).
-- **LLM:** `heuristic` — template summaries + regex extraction; set `providers.llm = "ollama"` for local Ollama.
-- **Notifications:** `desktop` (`notify-send` on Linux).
+| Provider | Default | Role |
+|----------|---------|------|
+| `stt` | `tinyasr` | On-device transcription (build with `--features tinyasr`; see [docs/TINYASR.md](docs/TINYASR.md)) |
+| `llm` | `ollama` | JSON extraction + summaries |
+| `notifier` | `desktop` | `notify-send` on Linux |
 
-Edit `config.toml` in your data directory (see `naad config show` for path).
+`local_echo` and `heuristic` are **dev-only** fallbacks; see [INSTALLATION.md](docs/INSTALLATION.md).
 
 ## Privacy
 

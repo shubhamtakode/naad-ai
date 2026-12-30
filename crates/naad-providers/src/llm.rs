@@ -2,11 +2,14 @@ use async_trait::async_trait;
 use naad_core::NaadConfig;
 use regex::Regex;
 use serde::Deserialize;
+use tracing::warn;
 
 #[async_trait]
 pub trait LanguageModel: Send + Sync {
     fn id(&self) -> &'static str;
     async fn complete(&self, system: &str, user: &str) -> anyhow::Result<String>;
+    /// Whether the provider can serve inference (Ollama HTTP reachable, etc.).
+    async fn is_reachable(&self) -> bool;
 }
 
 pub struct HeuristicLlm;
@@ -19,6 +22,10 @@ impl LanguageModel for HeuristicLlm {
 
     async fn complete(&self, _system: &str, user: &str) -> anyhow::Result<String> {
         Ok(user.to_string())
+    }
+
+    async fn is_reachable(&self) -> bool {
+        true
     }
 }
 
@@ -59,10 +66,27 @@ impl LanguageModel for OllamaLlm {
         });
         let resp = self.client.post(url).json(&body).send().await?;
         if !resp.status().is_success() {
-            return HeuristicLlm.complete(system, user).await;
+            let status = resp.status();
+            let body = resp.text().await.unwrap_or_default();
+            anyhow::bail!("ollama generate failed ({status}): {body}");
         }
         let parsed: OllamaResponse = resp.json().await?;
         Ok(parsed.response)
+    }
+
+    async fn is_reachable(&self) -> bool {
+        let url = format!("{}/api/tags", self.base_url.trim_end_matches('/'));
+        match self.client.get(url).send().await {
+            Ok(resp) if resp.status().is_success() => true,
+            Ok(resp) => {
+                warn!(status = %resp.status(), "ollama reachable but unhealthy");
+                false
+            }
+            Err(err) => {
+                warn!(%err, "ollama unreachable");
+                false
+            }
+        }
     }
 }
 
@@ -81,7 +105,14 @@ pub fn build_llm(cfg: &NaadConfig) -> Box<dyn LanguageModel> {
                 .unwrap_or_else(|| "llama3.2".into());
             Box::new(OllamaLlm::new(base, model))
         }
-        _ => Box::new(HeuristicLlm),
+        "heuristic" => Box::new(HeuristicLlm),
+        other => {
+            warn!(
+                provider = other,
+                "unknown LLM provider; use \"ollama\" or \"heuristic\" (dev only)"
+            );
+            Box::new(HeuristicLlm)
+        }
     }
 }
 

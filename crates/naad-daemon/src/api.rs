@@ -75,14 +75,20 @@ async fn health() -> impl IntoResponse {
 
 async fn status(State(st): State<AppState>) -> impl IntoResponse {
     let listening = *st.runtime.listening.read().await;
+    let degraded_mode = *st.runtime.degraded_mode.read().await;
     let providers = st.runtime.providers.read().await;
-    let agents_api = st.runtime.config.read().await.api.enable_local_agents_api;
+    let cfg = st.runtime.config.read().await.clone();
+    let agents_api = cfg.api.enable_local_agents_api;
+    let health = providers.assess_health(&cfg).await;
     Json(serde_json::json!({
         "listening": listening,
         "offline_local_mode": providers.offline_local_mode,
+        "degraded_mode": degraded_mode || !health.llm_ready,
+        "stt_ready": health.stt_ready,
+        "llm_ready": health.llm_ready,
         "stt": providers.stt.id(),
-        "stt_ready": providers.stt.ready(),
         "llm": providers.llm.id(),
+        "warnings": health.warnings,
         "api_token": st.api_token.as_str(),
         "enable_local_agents_api": agents_api,
     }))
@@ -250,6 +256,11 @@ async fn update_config(
     let mut reg = ProviderRegistry::from_config(&cfg);
     reg.refresh_offline_flag(&cfg).await;
     *st.runtime.providers.write().await = reg;
+  let health = st.runtime.providers.read().await.assess_health(&cfg).await;
+    if health.llm_ready {
+        let mut deg = st.runtime.degraded_mode.write().await;
+        *deg = false;
+    }
     Ok(StatusCode::NO_CONTENT)
 }
 

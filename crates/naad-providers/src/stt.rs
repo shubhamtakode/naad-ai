@@ -68,7 +68,14 @@ impl SpeechToText for EchoStt {
         "local_echo"
     }
 
+    fn ready(&self) -> bool {
+        true
+    }
+
     async fn transcribe(&self, input: TranscribeInput) -> anyhow::Result<TranscribeOutput> {
+        warn!(
+            "local_echo STT is dev-only and does not transcribe speech; set providers.stt = \"tinyasr\" and install model files (see docs/INSTALLATION.md)"
+        );
         let label = match input.source {
             AudioSource::Me => "Me",
             AudioSource::Meeting => "Meeting",
@@ -78,7 +85,7 @@ impl SpeechToText for EchoStt {
             String::new()
         } else {
             format!(
-                "[{label}] voice captured locally ({:.1}s). Configure whisper_cli or tinyasr for full transcription.",
+                "[{label}] voice captured locally ({:.1}s). Configure tinyasr for real transcription.",
                 secs
             )
         };
@@ -94,27 +101,48 @@ pub struct WhisperCliStt {
     pub model: std::path::PathBuf,
 }
 
+impl WhisperCliStt {
+    fn missing_reason(&self) -> Option<String> {
+        if !self.binary.exists() {
+            return Some(format!(
+                "whisper binary not found at {}",
+                self.binary.display()
+            ));
+        }
+        if !self.model.exists() {
+            return Some(format!(
+                "whisper model not found at {}",
+                self.model.display()
+            ));
+        }
+        None
+    }
+}
+
 #[async_trait]
 impl SpeechToText for WhisperCliStt {
     fn id(&self) -> &'static str {
         "whisper_cli"
     }
 
+    fn ready(&self) -> bool {
+        self.missing_reason().is_none()
+    }
+
     async fn transcribe(&self, input: TranscribeInput) -> anyhow::Result<TranscribeOutput> {
-        let wav = match &input.wav_path {
-            Some(p) => p.clone(),
-            None => return EchoStt.transcribe(input).await,
-        };
-        if !self.binary.exists() {
-            warn!("whisper binary not found, falling back to echo STT");
-            return EchoStt.transcribe(input).await;
+        if let Some(reason) = self.missing_reason() {
+            anyhow::bail!("whisper_cli STT not ready: {reason}");
         }
+        let wav = input
+            .wav_path
+            .as_deref()
+            .ok_or_else(|| anyhow::anyhow!("whisper_cli requires a WAV path"))?;
         let out = Command::new(&self.binary)
             .args([
                 "-m",
                 self.model.to_str().unwrap_or("models/ggml-base.en.bin"),
                 "-f",
-                &wav,
+                wav,
                 "--no-timestamps",
             ])
             .output()
@@ -292,7 +320,23 @@ pub fn build_stt(cfg: &NaadConfig) -> Box<dyn SpeechToText> {
             Box::new(WhisperCliStt { binary, model })
         }
         "tinyasr" => build_tinyasr(cfg),
-        _ => Box::new(EchoStt),
+        "local_echo" => {
+            warn!("providers.stt = local_echo — dev/test only; not suitable for production use");
+            Box::new(EchoStt)
+        }
+        other => {
+            warn!(
+                provider = other,
+                "unknown STT provider; defaulting to tinyasr (set providers.stt explicitly)"
+            );
+            build_stt(&NaadConfig {
+                providers: naad_core::ProviderConfig {
+                    stt: "tinyasr".into(),
+                    ..cfg.providers.clone()
+                },
+                ..Default::default()
+            })
+        }
     }
 }
 

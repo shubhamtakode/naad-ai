@@ -36,8 +36,23 @@ async function refreshStatus() {
     apiToken = st.api_token;
   }
   setPill(st.listening);
-  document.getElementById("offline-banner").hidden = !st.offline_local_mode;
-  document.getElementById("providers").textContent = `STT: ${st.stt} · LLM: ${st.llm}`;
+  const banner = document.getElementById("offline-banner");
+  if (st.degraded_mode) {
+    banner.hidden = false;
+    banner.textContent =
+      "Degraded mode — extraction or STT is limited. Check Ollama and tinyasr models (see docs/INSTALLATION.md).";
+    banner.className = "muted warn";
+  } else if (st.offline_local_mode) {
+    banner.hidden = false;
+    banner.textContent = "Limited AI stack — configure tinyasr + Ollama for full local intelligence.";
+    banner.className = "muted";
+  } else {
+    banner.hidden = false;
+    banner.textContent = "Local AI active — audio and inference stay on this device.";
+    banner.className = "muted ok";
+  }
+  const ready = `STT: ${st.stt}${st.stt_ready ? "" : " (not ready)"} · LLM: ${st.llm}${st.llm_ready ? "" : " (not ready)"}`;
+  document.getElementById("providers").textContent = ready;
 }
 
 async function refreshTimeline() {

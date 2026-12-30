@@ -1,5 +1,9 @@
+# Copy to your Naad data directory as config.toml (see docs/INSTALLATION.md).
+# Naad requires local AI models for production use: tinyasr + Ollama.
+
 [general]
 onboarding_complete = false
+# data_dir = "/path/to/naad-data"  # optional; default is OS app data dir
 
 [capture]
 listen_mic = true
@@ -15,9 +19,24 @@ evening_digest_time = "18:00"
 notify_on_digest = true
 
 [providers]
-stt = "local_echo"       # or "whisper_cli" or "tinyasr"
-llm = "heuristic"        # or "ollama"
+# Required for production: tinyasr STT + Ollama LLM (see docs/INSTALLATION.md)
+stt = "tinyasr"
+llm = "ollama"
 notifier = "desktop"     # or "log"
+
+# tinyasr — gunzip .tzf.gz from HuggingFace; Silero VAD onnx (docs/TINYASR.md)
+stt_tinyasr_model = "models/en-ru-uk.tzf"
+stt_tinyasr_vad = "models/silero_vad.onnx"
+stt_tinyasr_lang = "en"
+stt_tinyasr_beam = 4
+stt_tinyasr_threads = 2
+
+# Ollama — default local endpoint; pull e.g. llama3.2 (docs/INSTALLATION.md)
+ollama_base_url = "http://127.0.0.1:11434"
+ollama_model = "llama3.2"
+
+# Optional alternatives (not defaults):
+# stt = "whisper_cli"
 # stt_whisper_cli = "/usr/local/bin/whisper"
 # stt_whisper_model = "/models/ggml-base.en.bin"
 # stt_tinyasr_model = "/absolute/path/en-ru-uk.tzf"   # required; gunzip from .tzf.gz
@@ -25,8 +44,7 @@ notifier = "desktop"     # or "log"
 # stt_tinyasr_lang = "en"
 # stt_tinyasr_beam = 4
 # stt_tinyasr_threads = 2
-# ollama_base_url = "http://127.0.0.1:11434"
-# ollama_model = "llama3.2"
+# stt = "local_echo"   # DEV ONLY — no real transcription
 
 [privacy]
 retention_days = 365

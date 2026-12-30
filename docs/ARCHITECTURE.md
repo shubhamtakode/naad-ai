@@ -52,11 +52,13 @@ Default directory: `~/.local/share/naad` (Linux) or `%LOCALAPPDATA%/naad` (Windo
 
 Configured in `config.toml` under `[providers]`:
 
-| Key | Default | Opt-in |
-|-----|---------|--------|
-| `stt` | `local_echo` | `whisper_cli` (external binary) or `tinyasr` (in-process; see [TINYASR.md](TINYASR.md)) |
-| `llm` | `heuristic` | `ollama` + base URL/model |
+| Key | Default | Alternatives |
+|-----|---------|--------------|
+| `stt` | `tinyasr` | `whisper_cli`, `local_echo` (dev only) — see [TINYASR.md](TINYASR.md), [INSTALLATION.md](INSTALLATION.md) |
+| `llm` | `ollama` | `heuristic` (regex fallback only) |
 | `notifier` | `desktop` | `log` |
+
+Production setup requires **tinyasr model files** and a running **Ollama** instance. The daemon logs warnings and `/api/status` exposes `stt_ready`, `llm_ready`, and `degraded_mode` when regex fallback is used.
 
 External calendar sync is reserved (`external_calendar`) for a later CalDAV/Google adapter implementing the same storage write path.
 

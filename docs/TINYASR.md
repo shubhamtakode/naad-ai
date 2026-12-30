@@ -10,7 +10,7 @@ Naad can use [tinyasr](https://github.com/dkaraush/tinyasr) as an on-device spee
 - **Mono 16 kHz float** audio — matches Naad capture defaults.
 - **75+ languages**; each recognition run uses **one** language code (use [tinylid](https://github.com/dkaraush/tinyasr) in-app later for auto-detect).
 
-Naad links tinyasr **only when built with the `tinyasr` Cargo feature** and calls `tinyasr::Transcription` in-process. Missing paths, a failed load, or a build without the feature surfaces as `stt_ready: false` on `/api/status` and **errors from transcription** (no silent echo placeholder).
+Naad links tinyasr **only when built with the `tinyasr` Cargo feature** and calls `tinyasr::Transcription` in-process (no subprocess). **Default `providers.stt` is `tinyasr`.** Missing paths, a failed load, or a build without the feature surfaces as `stt_ready: false` on `/api/status` and **errors from transcription** (no silent echo placeholder). Listen start fails until models are installed — see [INSTALLATION.md](INSTALLATION.md).
 
 ## Build
 
@@ -18,7 +18,7 @@ Naad links tinyasr **only when built with the `tinyasr` Cargo feature** and call
 cargo build --release --features tinyasr
 ```
 
-The default workspace build omits tinyasr so `local_echo` users do not compile the Zipformer/ONNX stack.
+The default workspace build omits tinyasr so dev-only `local_echo` users do not compile the Zipformer/ONNX stack.
 
 ## User setup
 
@@ -38,6 +38,8 @@ stt_tinyasr_lang = "en"          # must match a language in the .tzf pack
 ```
 
 5. Rebuild with `--features tinyasr` and confirm `GET /api/status` shows `"stt_ready": true`.
+
+Full install walkthrough (Ollama, config, health checks): [INSTALLATION.md](INSTALLATION.md).
 
 ## Alternatives considered
 

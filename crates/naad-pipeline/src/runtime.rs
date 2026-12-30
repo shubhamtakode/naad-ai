@@ -12,7 +12,7 @@ use tokio::sync::RwLock;
 use tracing::{error, info};
 use uuid::Uuid;
 
-use crate::segment_processor::{persist_segment, process_segment_parts, SegmentJob};
+use crate::segment_processor::{commit_prepared_segment, prepare_and_extract, process_segment_parts, SegmentJob};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum CaptureStartAction {
@@ -26,6 +26,8 @@ pub struct NaadRuntime {
     pub store: Arc<Mutex<Store>>,
     pub providers: Arc<RwLock<ProviderRegistry>>,
     pub listening: Arc<RwLock<ListeningState>>,
+    /// True when task/event extraction fell back to regex/heuristic (Ollama offline or bad JSON).
+    pub degraded_mode: Arc<RwLock<bool>>,
     session_id: Arc<Mutex<Option<Uuid>>>,
     capture: Arc<std::sync::Mutex<Option<CaptureController>>>,
 }
@@ -43,10 +45,31 @@ impl NaadRuntime {
             config: Arc::new(RwLock::new(cfg)),
             store: Arc::new(Mutex::new(store)),
             listening: Arc::new(RwLock::new(ListeningState::Paused)),
+            degraded_mode: Arc::new(RwLock::new(false)),
             session_id: Arc::new(Mutex::new(session)),
             capture: Arc::new(Mutex::new(None)),
             data_dir,
         })
+    }
+
+    pub async fn log_provider_health(&self) {
+        let cfg = self.config.read().await.clone();
+        let providers = self.providers.read().await;
+        let health = providers.assess_health(&cfg).await;
+        for msg in &health.warnings {
+            tracing::warn!("{msg}");
+        }
+        if health.stt_ready && health.llm_ready {
+            tracing::info!(
+                stt = providers.stt.id(),
+                llm = providers.llm.id(),
+                "local AI providers ready"
+            );
+        }
+        if !health.llm_ready {
+            let mut deg = self.degraded_mode.write().await;
+            *deg = true;
+        }
     }
 
     pub async fn start_listening(&self) -> anyhow::Result<()> {
@@ -82,6 +105,16 @@ impl NaadRuntime {
         }
 
         {
+            let providers = self.providers.read().await;
+            let cfg = self.config.read().await;
+            if cfg.providers.stt != "local_echo" && !providers.stt.ready() {
+                anyhow::bail!(
+                    "Speech-to-text is not ready (provider: {}). Install tinyasr model + VAD — see docs/INSTALLATION.md",
+                    providers.stt.id()
+                );
+            }
+        }
+        {
             let mut listen = self.listening.write().await;
             *listen = ListeningState::Listening;
         }
@@ -113,6 +146,7 @@ impl NaadRuntime {
         let providers = self.providers.clone();
         let listening = self.listening.clone();
         let capture = self.capture.clone();
+        let degraded_mode = self.degraded_mode.clone();
         let sid = *session_id;
         tokio::spawn(async move {
             while let Ok(event) = rx.recv() {
@@ -145,9 +179,31 @@ impl NaadRuntime {
                             };
                             match transcribed {
                                 Ok((job, stt_out)) => {
-                                    let store = store.lock().unwrap();
-                                    if let Err(err) = persist_segment(&store, job, stt_out) {
-                                        error!(%err, "segment persistence failed");
+                                    if stt_out.text.trim().is_empty() {
+                                        continue;
+                                    }
+                                    let providers_guard = providers.read().await;
+                                    let prepared = prepare_and_extract(
+                                        &providers_guard,
+                                        job,
+                                        stt_out,
+                                    )
+                                    .await;
+                                    drop(providers_guard);
+                                    match prepared {
+                                        Ok((prepared, degraded)) => {
+                                            let persist_ok = {
+                                                let store = store.lock().unwrap();
+                                                commit_prepared_segment(&store, prepared)
+                                            };
+                                            if let Err(err) = persist_ok {
+                                                error!(%err, "segment persistence failed");
+                                            } else if degraded {
+                                                let mut d = degraded_mode.write().await;
+                                                *d = true;
+                                            }
+                                        }
+                                        Err(err) => error!(%err, "segment extraction failed"),
                                     }
                                 }
                                 Err(err) => error!(%err, "segment processing failed"),
