@@ -137,6 +137,21 @@ pub struct ProviderConfig {
     pub stt_whisper_cli: Option<PathBuf>,
     #[serde(default)]
     pub stt_whisper_model: Option<PathBuf>,
+    /// Path to uncompressed `.tzf` recognizer model (gunzip from tinyasr or HuggingFace).
+    #[serde(default)]
+    pub stt_tinyasr_model: Option<PathBuf>,
+    /// Path to `silero_vad.onnx` (v5 or v6).
+    #[serde(default)]
+    pub stt_tinyasr_vad: Option<PathBuf>,
+    /// BCP-47 language code supported by the model (e.g. `en`).
+    #[serde(default)]
+    pub stt_tinyasr_lang: Option<String>,
+    /// Full-context beam width (1 = greedy; default 4).
+    #[serde(default)]
+    pub stt_tinyasr_beam: Option<u32>,
+    /// Worker threads for inference (default 1).
+    #[serde(default)]
+    pub stt_tinyasr_threads: Option<u32>,
     #[serde(default)]
     pub ollama_base_url: Option<String>,
     #[serde(default)]
@@ -163,6 +178,11 @@ impl Default for ProviderConfig {
             notifier: default_notifier(),
             stt_whisper_cli: None,
             stt_whisper_model: None,
+            stt_tinyasr_model: None,
+            stt_tinyasr_vad: None,
+            stt_tinyasr_lang: None,
+            stt_tinyasr_beam: None,
+            stt_tinyasr_threads: None,
             ollama_base_url: None,
             ollama_model: None,
             external_calendar: None,

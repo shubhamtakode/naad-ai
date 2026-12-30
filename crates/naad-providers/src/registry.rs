@@ -15,6 +15,7 @@ impl ProviderRegistry {
     pub fn from_config(cfg: &NaadConfig) -> Self {
         let offline_local_mode = cfg.providers.llm != "ollama"
             && cfg.providers.stt != "whisper_cli"
+            && cfg.providers.stt != "tinyasr"
             && cfg.providers.external_calendar.is_none();
         Self {
             stt: build_stt(cfg),
@@ -27,6 +28,7 @@ impl ProviderRegistry {
     pub async fn refresh_offline_flag(&mut self, cfg: &NaadConfig) {
         self.offline_local_mode = cfg.providers.llm != "ollama"
             && cfg.providers.stt != "whisper_cli"
+            && cfg.providers.stt != "tinyasr"
             && cfg.providers.external_calendar.is_none();
     }
 }

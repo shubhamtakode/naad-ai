@@ -45,7 +45,7 @@ naad config show
 
 ## Default providers (100% local)
 
-- **STT:** `local_echo` — confirms capture duration; set `providers.stt = "whisper_cli"` and paths for whisper.cpp.
+- **STT:** `local_echo` — confirms capture duration; set `providers.stt = "whisper_cli"` (whisper.cpp binary) or `"tinyasr"` (on-device Rust ASR; see [docs/TINYASR.md](docs/TINYASR.md)).
 - **LLM:** `heuristic` — template summaries + regex extraction; set `providers.llm = "ollama"` for local Ollama.
 - **Notifications:** `desktop` (`notify-send` on Linux).
 
