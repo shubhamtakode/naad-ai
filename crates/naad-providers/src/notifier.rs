@@ -59,11 +59,13 @@ impl Notifier for DesktopNotifier {
                  $toast = [Windows.UI.Notifications.ToastNotification]::new($doc); \
                  [Windows.UI.Notifications.ToastNotificationManager]::CreateToastNotifier('Naad').Show($toast);"
             );
-            let _ = Command::new("powershell")
+            let status = Command::new("powershell")
                 .args(["-NoProfile", "-Command", &script])
                 .status()
                 .await;
-            return Ok(());
+            if status.is_ok() && status.unwrap().success() {
+                return Ok(());
+            }
         }
         LogNotifier.notify(title, body).await
     }
