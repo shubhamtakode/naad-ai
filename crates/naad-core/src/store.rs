@@ -241,7 +241,7 @@ impl Store {
             Ok(TranscriptSegment {
                 id: Uuid::parse_str(&row.get::<_, String>(0)?).unwrap(),
                 audio_segment_id: Uuid::parse_str(&row.get::<_, String>(1)?).unwrap(),
-                source: AudioSource::from_str(&row.get::<_, String>(2)?).unwrap(),
+                source: row.get::<_, String>(2)?.parse().unwrap_or(AudioSource::Me),
                 text: row.get(3)?,
                 started_at: DateTime::parse_from_rfc3339(&row.get::<_, String>(4)?)
                     .unwrap()
@@ -261,7 +261,7 @@ impl Store {
             Ok(TranscriptSegment {
                 id: Uuid::parse_str(&row.get::<_, String>(0)?).unwrap(),
                 audio_segment_id: Uuid::parse_str(&row.get::<_, String>(1)?).unwrap(),
-                source: AudioSource::from_str(&row.get::<_, String>(2)?).unwrap(),
+                source: row.get::<_, String>(2)?.parse().unwrap_or(AudioSource::Me),
                 text: row.get(3)?,
                 started_at: DateTime::parse_from_rfc3339(&row.get::<_, String>(4)?)
                     .unwrap()
@@ -290,7 +290,7 @@ impl Store {
             Ok(MemoryHit {
                 transcript_id: Uuid::parse_str(&row.get::<_, String>(0)?).unwrap(),
                 audio_segment_id: Uuid::parse_str(&row.get::<_, String>(1)?).unwrap(),
-                source: AudioSource::from_str(&row.get::<_, String>(2)?).unwrap(),
+                source: row.get::<_, String>(2)?.parse().unwrap_or(AudioSource::Me),
                 occurred_at: DateTime::parse_from_rfc3339(&row.get::<_, String>(3)?)
                     .unwrap()
                     .with_timezone(&Utc),
@@ -330,7 +330,7 @@ impl Store {
             "SELECT id, title, owner, due_at, status, source_transcript_id, created_at, updated_at FROM tasks WHERE status != 'completed' ORDER BY created_at DESC"
         };
         let mut stmt = self.conn.prepare(sql)?;
-        let rows = stmt.query_map([], |row| parse_task_row(row))?;
+        let rows = stmt.query_map([], parse_task_row)?;
         Ok(rows.filter_map(Result::ok).collect())
     }
 
@@ -421,7 +421,7 @@ impl Store {
             "SELECT id, message, fire_at, fired, source_transcript_id, created_at
              FROM reminders WHERE fired = 0 AND fire_at <= ?1 ORDER BY fire_at ASC",
         )?;
-        let rows = stmt.query_map([now.to_rfc3339()], |row| parse_reminder_row(row))?;
+        let rows = stmt.query_map([now.to_rfc3339()], parse_reminder_row)?;
         Ok(rows.filter_map(Result::ok).collect())
     }
 
@@ -463,7 +463,7 @@ impl Store {
                 "SELECT id, day, kind, content_md, generated_at FROM daily_summaries
                  WHERE kind = ?1 ORDER BY generated_at DESC LIMIT 1",
                 [kind_s],
-                |row| parse_summary_row(row),
+                parse_summary_row,
             )
             .optional()
             .map_err(Into::into)

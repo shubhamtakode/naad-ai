@@ -3,7 +3,7 @@ use std::path::{Path, PathBuf};
 
 use serde::{Deserialize, Serialize};
 
-#[derive(Debug, Clone, Serialize, Deserialize)]
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
 pub struct NaadConfig {
     #[serde(default)]
     pub general: GeneralConfig,
@@ -19,20 +19,7 @@ pub struct NaadConfig {
     pub api: ApiConfig,
 }
 
-impl Default for NaadConfig {
-    fn default() -> Self {
-        Self {
-            general: GeneralConfig::default(),
-            capture: CaptureConfig::default(),
-            summaries: SummaryConfig::default(),
-            providers: ProviderConfig::default(),
-            privacy: PrivacyConfig::default(),
-            api: ApiConfig::default(),
-        }
-    }
-}
-
-#[derive(Debug, Clone, Serialize, Deserialize)]
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
 pub struct GeneralConfig {
     #[serde(default = "default_data_dir_name")]
     pub data_dir: Option<PathBuf>,
@@ -42,15 +29,6 @@ pub struct GeneralConfig {
 
 fn default_data_dir_name() -> Option<PathBuf> {
     None
-}
-
-impl Default for GeneralConfig {
-    fn default() -> Self {
-        Self {
-            data_dir: None,
-            onboarding_complete: false,
-        }
-    }
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]

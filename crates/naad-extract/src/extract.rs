@@ -138,7 +138,7 @@ fn extract_from_transcript_heuristic(t: &TranscriptSegment) -> ExtractionResult 
         });
     }
 
-    if let Some(re) = reminder_regex().ok() {
+    if let Ok(re) = reminder_regex() {
         for cap in re.captures_iter(text) {
             let msg = cap.get(1).map(|m| m.as_str().trim().to_string());
             let time = cap.get(2).map(|m| m.as_str());
@@ -157,7 +157,7 @@ fn extract_from_transcript_heuristic(t: &TranscriptSegment) -> ExtractionResult 
         }
     }
 
-    if let Some(re) = meeting_regex().ok() {
+    if let Ok(re) = meeting_regex() {
         for cap in re.captures_iter(text) {
             let title = cap
                 .get(1)

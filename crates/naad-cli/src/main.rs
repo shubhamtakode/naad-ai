@@ -70,7 +70,7 @@ struct DaemonClient {
 }
 
 impl DaemonClient {
-    async fn connect(data_dir: &PathBuf, cfg: &NaadConfig) -> anyhow::Result<Self> {
+    async fn connect(data_dir: &std::path::Path, cfg: &NaadConfig) -> anyhow::Result<Self> {
         let base = format!("http://{}", cfg.api.bind_addr);
         let http = reqwest::Client::new();
         if http.get(format!("{base}/api/health")).send().await.is_err() {
