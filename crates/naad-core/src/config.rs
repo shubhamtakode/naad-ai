@@ -161,10 +161,10 @@ pub struct ProviderConfig {
 }
 
 fn default_stt() -> String {
-    "local_echo".into()
+    "tinyasr".into()
 }
 fn default_llm() -> String {
-    "heuristic".into()
+    "ollama".into()
 }
 fn default_notifier() -> String {
     "desktop".into()

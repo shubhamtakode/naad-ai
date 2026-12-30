@@ -22,6 +22,7 @@ async fn main() -> anyhow::Result<()> {
         let cfg = runtime.config.read().await;
         validate_config(&cfg)?;
     }
+    runtime.log_provider_health().await;
     let api_token = {
         let store = runtime.store.lock().unwrap();
         load_or_create_api_token(&runtime.data_dir, &store)?

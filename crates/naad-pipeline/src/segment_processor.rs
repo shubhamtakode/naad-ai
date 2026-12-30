@@ -1,11 +1,12 @@
 use std::path::PathBuf;
+use std::sync::Arc;
 
 use chrono::Utc;
 use naad_core::{
     AudioSegment, AudioSource, SegmentKind, Store, TranscriptSegment,
 };
-use naad_extract::extract_from_transcript;
-use naad_providers::{ProviderRegistry, TranscribeInput, TranscribeOutput};
+use naad_extract::{extract_transcript, ExtractionResult};
+use naad_providers::{LanguageModel, SpeechToText, TranscribeInput, TranscribeOutput};
 use tracing::info;
 use uuid::Uuid;
 
@@ -18,29 +19,21 @@ pub struct SegmentJob {
     pub kind: SegmentKind,
 }
 
-pub async fn process_segment(
-    store: &Store,
-    providers: &ProviderRegistry,
-    job: SegmentJob,
-) -> anyhow::Result<()> {
-    let stt_out = providers
-        .stt
-        .transcribe(TranscribeInput {
-            samples: job.samples.clone(),
-            sample_rate: job.sample_rate,
-            source: job.source,
-            wav_path: Some(job.wav_path.to_string_lossy().into_owned()),
-        })
-        .await?;
-
-    persist_segment(store, job, stt_out)
+pub struct PreparedSegment {
+    pub audio: AudioSegment,
+    pub transcript: TranscriptSegment,
+    pub extracted: ExtractionResult,
 }
 
-pub fn persist_segment(
-    store: &Store,
+/// STT metadata + LLM extraction without holding provider registry locks across await.
+pub async fn prepare_and_extract(
+    llm: Arc<dyn LanguageModel>,
     job: SegmentJob,
     stt_out: TranscribeOutput,
-) -> anyhow::Result<()> {
+) -> anyhow::Result<(PreparedSegment, bool)> {
+    if stt_out.text.trim().is_empty() {
+        anyhow::bail!("empty transcription");
+    }
     let started = Utc::now();
     let duration_ms = (job.samples.len() as u64 * 1000) / job.sample_rate as u64;
     let audio = AudioSegment {
@@ -53,12 +46,6 @@ pub fn persist_segment(
         wav_path: job.wav_path.to_string_lossy().into_owned(),
         duration_ms,
     };
-    store.insert_audio_segment(&audio)?;
-
-    if stt_out.text.trim().is_empty() {
-        return Ok(());
-    }
-
     let transcript = TranscriptSegment {
         id: Uuid::new_v4(),
         audio_segment_id: audio.id,
@@ -67,9 +54,24 @@ pub fn persist_segment(
         started_at: started,
         confidence: stt_out.confidence,
     };
-    store.insert_transcript(&transcript)?;
+    let outcome = extract_transcript(llm.as_ref(), &transcript).await;
+    Ok((
+        PreparedSegment {
+            audio,
+            transcript,
+            extracted: outcome.result,
+        },
+        outcome.degraded,
+    ))
+}
 
-    let extracted = extract_from_transcript(&transcript);
+pub fn commit_prepared_segment(store: &Store, prepared: PreparedSegment) -> anyhow::Result<()> {
+    store.insert_audio_segment(&prepared.audio)?;
+    store.insert_transcript(&prepared.transcript)?;
+    persist_extraction(store, prepared.extracted)
+}
+
+fn persist_extraction(store: &Store, extracted: ExtractionResult) -> anyhow::Result<()> {
     let n_tasks = extracted.tasks.len();
     let n_events = extracted.events.len();
     let n_reminders = extracted.reminders.len();
@@ -82,22 +84,20 @@ pub fn persist_segment(
     for rem in extracted.reminders {
         store.insert_reminder(&rem)?;
     }
-
     info!(
         tasks = n_tasks,
         events = n_events,
         reminders = n_reminders,
-        "extraction complete"
+        "persisted extraction items"
     );
     Ok(())
 }
 
 pub async fn process_segment_parts(
-    providers: &ProviderRegistry,
+    stt: Arc<dyn SpeechToText>,
     job: SegmentJob,
 ) -> anyhow::Result<(SegmentJob, TranscribeOutput)> {
-    let stt_out = providers
-        .stt
+    let stt_out = stt
         .transcribe(TranscribeInput {
             samples: job.samples.clone(),
             sample_rate: job.sample_rate,

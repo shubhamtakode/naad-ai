@@ -12,7 +12,7 @@ use tokio::sync::RwLock;
 use tracing::{error, info};
 use uuid::Uuid;
 
-use crate::segment_processor::{persist_segment, process_segment_parts, SegmentJob};
+use crate::segment_processor::{commit_prepared_segment, prepare_and_extract, process_segment_parts, SegmentJob};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum CaptureStartAction {
@@ -20,12 +20,26 @@ enum CaptureStartAction {
     AlreadyListening,
 }
 
+#[derive(Debug, Clone)]
+pub struct SttNotReady {
+    pub message: String,
+}
+
+impl std::fmt::Display for SttNotReady {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(f, "{}", self.message)
+    }
+}
+
+impl std::error::Error for SttNotReady {}
 pub struct NaadRuntime {
     pub data_dir: PathBuf,
     pub config: Arc<RwLock<NaadConfig>>,
     pub store: Arc<Mutex<Store>>,
     pub providers: Arc<RwLock<ProviderRegistry>>,
     pub listening: Arc<RwLock<ListeningState>>,
+    /// True when the most recent segment used regex extraction fallback.
+    pub degraded_mode: Arc<RwLock<bool>>,
     session_id: Arc<Mutex<Option<Uuid>>>,
     capture: Arc<std::sync::Mutex<Option<CaptureController>>>,
 }
@@ -39,14 +53,31 @@ impl NaadRuntime {
         let store = Store::open(&data_dir)?;
         let session = store.active_session()?.map(|s| s.id);
         Ok(Self {
-            providers: Arc::new(RwLock::new(ProviderRegistry::from_config(&cfg))),
+            providers: Arc::new(RwLock::new(ProviderRegistry::from_config(&cfg, &data_dir))),
             config: Arc::new(RwLock::new(cfg)),
             store: Arc::new(Mutex::new(store)),
             listening: Arc::new(RwLock::new(ListeningState::Paused)),
+            degraded_mode: Arc::new(RwLock::new(false)),
             session_id: Arc::new(Mutex::new(session)),
             capture: Arc::new(Mutex::new(None)),
             data_dir,
         })
+    }
+
+    pub async fn log_provider_health(&self) {
+        let cfg = self.config.read().await.clone();
+        let providers = self.providers.read().await;
+        let health = providers.assess_health(&cfg).await;
+        for msg in &health.warnings {
+            tracing::warn!("{msg}");
+        }
+        if health.stt_ready && health.llm_ready {
+            tracing::info!(
+                stt = providers.stt.id(),
+                llm = providers.llm.id(),
+                "local AI providers ready"
+            );
+        }
     }
 
     pub async fn start_listening(&self) -> anyhow::Result<()> {
@@ -82,6 +113,17 @@ impl NaadRuntime {
         }
 
         {
+            let providers = self.providers.read().await;
+            let cfg = self.config.read().await;
+            if cfg.providers.stt != "local_echo" && !providers.stt.ready() {
+                let message = providers
+                    .stt
+                    .not_ready_message()
+                    .unwrap_or_else(|| format!("STT provider \"{}\" is not ready", providers.stt.id()));
+                return Err(anyhow::Error::new(SttNotReady { message }));
+            }
+        }
+        {
             let mut listen = self.listening.write().await;
             *listen = ListeningState::Listening;
         }
@@ -113,6 +155,7 @@ impl NaadRuntime {
         let providers = self.providers.clone();
         let listening = self.listening.clone();
         let capture = self.capture.clone();
+        let degraded_mode = self.degraded_mode.clone();
         let sid = *session_id;
         tokio::spawn(async move {
             while let Ok(event) = rx.recv() {
@@ -139,17 +182,30 @@ impl NaadRuntime {
                                     SegmentKind::Meeting
                                 },
                             };
-                            let transcribed = {
-                                let providers = providers.read().await;
-                                process_segment_parts(&providers, job).await
+                            let (stt, llm) = {
+                                let guard = providers.read().await;
+                                (guard.stt.clone(), guard.llm.clone())
                             };
+                            let transcribed = process_segment_parts(stt, job).await;
                             match transcribed {
-                                Ok((job, stt_out)) => {
-                                    let store = store.lock().unwrap();
-                                    if let Err(err) = persist_segment(&store, job, stt_out) {
-                                        error!(%err, "segment persistence failed");
+                                Ok((job, stt_out)) if !stt_out.text.trim().is_empty() => {
+                                    match prepare_and_extract(llm, job, stt_out).await {
+                                        Ok((prepared, degraded)) => {
+                                            let persist_ok = {
+                                                let store = store.lock().unwrap();
+                                                commit_prepared_segment(&store, prepared)
+                                            };
+                                            if let Err(err) = persist_ok {
+                                                error!(%err, "segment persistence failed");
+                                            } else {
+                                                let mut d = degraded_mode.write().await;
+                                                *d = degraded;
+                                            }
+                                        }
+                                        Err(err) => error!(%err, "segment extraction failed"),
                                     }
                                 }
+                                Ok(_) => {}
                                 Err(err) => error!(%err, "segment processing failed"),
                             }
                         }

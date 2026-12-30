@@ -1,5 +1,8 @@
 use async_trait::async_trait;
-use naad_core::{AudioSource, NaadConfig};
+use naad_core::{
+    provider_asset_is_file, rebuild_path_without_traversal, resolve_provider_asset_path, AudioSource,
+    NaadConfig,
+};
 use tokio::process::Command;
 use tracing::{debug, warn};
 
@@ -26,6 +29,13 @@ pub trait SpeechToText: Send + Sync {
     /// Whether the provider can transcribe (models/binary present, feature enabled, etc.).
     fn ready(&self) -> bool {
         true
+    }
+    fn not_ready_message(&self) -> Option<String> {
+        if self.ready() {
+            None
+        } else {
+            Some(format!("STT provider \"{}\" is not ready", self.id()))
+        }
     }
     async fn transcribe(&self, input: TranscribeInput) -> anyhow::Result<TranscribeOutput>;
 }
@@ -55,6 +65,10 @@ impl SpeechToText for UnavailableStt {
         false
     }
 
+    fn not_ready_message(&self) -> Option<String> {
+        Some(self.reason.clone())
+    }
+
     async fn transcribe(&self, _input: TranscribeInput) -> anyhow::Result<TranscribeOutput> {
         anyhow::bail!("{}", self.reason)
     }
@@ -68,7 +82,14 @@ impl SpeechToText for EchoStt {
         "local_echo"
     }
 
+    fn ready(&self) -> bool {
+        true
+    }
+
     async fn transcribe(&self, input: TranscribeInput) -> anyhow::Result<TranscribeOutput> {
+        warn!(
+            "local_echo STT is dev-only and does not transcribe speech; set providers.stt = \"tinyasr\" and install model files (see docs/INSTALLATION.md)"
+        );
         let label = match input.source {
             AudioSource::Me => "Me",
             AudioSource::Meeting => "Meeting",
@@ -78,7 +99,7 @@ impl SpeechToText for EchoStt {
             String::new()
         } else {
             format!(
-                "[{label}] voice captured locally ({:.1}s). Configure whisper_cli or tinyasr for full transcription.",
+                "[{label}] voice captured locally ({:.1}s). Configure tinyasr for real transcription.",
                 secs
             )
         };
@@ -94,27 +115,52 @@ pub struct WhisperCliStt {
     pub model: std::path::PathBuf,
 }
 
+impl WhisperCliStt {
+    fn missing_reason(&self) -> Option<String> {
+        if !self.binary.exists() {
+            return Some(format!(
+                "whisper binary not found at {}",
+                self.binary.display()
+            ));
+        }
+        if !self.model.exists() {
+            return Some(format!(
+                "whisper model not found at {}",
+                self.model.display()
+            ));
+        }
+        None
+    }
+}
+
 #[async_trait]
 impl SpeechToText for WhisperCliStt {
     fn id(&self) -> &'static str {
         "whisper_cli"
     }
 
+    fn ready(&self) -> bool {
+        self.missing_reason().is_none()
+    }
+
+    fn not_ready_message(&self) -> Option<String> {
+        self.missing_reason()
+    }
+
     async fn transcribe(&self, input: TranscribeInput) -> anyhow::Result<TranscribeOutput> {
-        let wav = match &input.wav_path {
-            Some(p) => p.clone(),
-            None => return EchoStt.transcribe(input).await,
-        };
-        if !self.binary.exists() {
-            warn!("whisper binary not found, falling back to echo STT");
-            return EchoStt.transcribe(input).await;
+        if let Some(reason) = self.missing_reason() {
+            anyhow::bail!("whisper_cli STT not ready: {reason}");
         }
+        let wav = input
+            .wav_path
+            .as_deref()
+            .ok_or_else(|| anyhow::anyhow!("whisper_cli requires a WAV path"))?;
         let out = Command::new(&self.binary)
             .args([
                 "-m",
                 self.model.to_str().unwrap_or("models/ggml-base.en.bin"),
                 "-f",
-                &wav,
+                wav,
                 "--no-timestamps",
             ])
             .output()
@@ -149,19 +195,27 @@ impl TinyasrStt {
         beam: usize,
         threads: usize,
     ) -> Self {
-        if !model.is_file() {
+        let Some(model) = rebuild_path_without_traversal(model) else {
+            return Self::failed(
+                "tinyasr ASR model path must not contain '..'".into(),
+            );
+        };
+        let Some(vad) = rebuild_path_without_traversal(vad) else {
+            return Self::failed("tinyasr VAD path must not contain '..'".into());
+        };
+        if !provider_asset_is_file(&model) {
             return Self::failed(format!(
                 "tinyasr ASR model not found at {}",
                 model.display()
             ));
         }
-        if !vad.is_file() {
+        if !provider_asset_is_file(&vad) {
             return Self::failed(format!(
                 "tinyasr VAD model not found at {}",
                 vad.display()
             ));
         }
-        match tinyasr::Models::load_file(model, vad) {
+        match tinyasr::Models::load_file(&model, &vad) {
             Ok(mut m) => {
                 m.set_threads(threads);
                 Self {
@@ -195,6 +249,14 @@ impl SpeechToText for TinyasrStt {
 
     fn ready(&self) -> bool {
         self.models.is_some()
+    }
+
+    fn not_ready_message(&self) -> Option<String> {
+        if self.ready() {
+            None
+        } else {
+            Some(self.error.clone())
+        }
     }
 
     async fn transcribe(&self, input: TranscribeInput) -> anyhow::Result<TranscribeOutput> {
@@ -276,7 +338,12 @@ pub(crate) fn words_to_text(words: &[tinyasr::Word]) -> String {
     text.trim().to_string()
 }
 
-pub fn build_stt(cfg: &NaadConfig) -> Box<dyn SpeechToText> {
+/// Relative model paths resolve under `data_dir` (no `..`); see [`resolve_provider_asset_path`].
+pub fn resolve_provider_path(data_dir: &std::path::Path, p: &std::path::Path) -> std::path::PathBuf {
+    resolve_provider_asset_path(data_dir, p)
+}
+
+pub fn build_stt(cfg: &NaadConfig, data_dir: &std::path::Path) -> Arc<dyn SpeechToText> {
     match cfg.providers.stt.as_str() {
         "whisper_cli" => {
             let binary = cfg
@@ -284,37 +351,61 @@ pub fn build_stt(cfg: &NaadConfig) -> Box<dyn SpeechToText> {
                 .stt_whisper_cli
                 .clone()
                 .unwrap_or_else(|| std::path::PathBuf::from("whisper"));
-            let model = cfg
-                .providers
-                .stt_whisper_model
-                .clone()
-                .unwrap_or_else(|| std::path::PathBuf::from("models/ggml-base.en.bin"));
-            Box::new(WhisperCliStt { binary, model })
+            let model = resolve_provider_path(
+                data_dir,
+                &cfg
+                    .providers
+                    .stt_whisper_model
+                    .clone()
+                    .unwrap_or_else(|| std::path::PathBuf::from("models/ggml-base.en.bin")),
+            );
+            Arc::new(WhisperCliStt { binary, model })
         }
-        "tinyasr" => build_tinyasr(cfg),
-        _ => Box::new(EchoStt),
+        "tinyasr" => build_tinyasr(cfg, data_dir),
+        "local_echo" => {
+            warn!("providers.stt = local_echo — dev/test only; not suitable for production use");
+            Arc::new(EchoStt)
+        }
+        other => {
+            warn!(
+                provider = other,
+                "unknown STT provider; defaulting to tinyasr (set providers.stt explicitly)"
+            );
+            build_stt(
+                &NaadConfig {
+                    providers: naad_core::ProviderConfig {
+                        stt: "tinyasr".into(),
+                        ..cfg.providers.clone()
+                    },
+                    ..Default::default()
+                },
+                data_dir,
+            )
+        }
     }
 }
 
 #[cfg(not(feature = "tinyasr"))]
-fn build_tinyasr(_cfg: &NaadConfig) -> Box<dyn SpeechToText> {
-    Box::new(UnavailableStt::new(
+fn build_tinyasr(_cfg: &NaadConfig, _data_dir: &std::path::Path) -> Arc<dyn SpeechToText> {
+    Arc::new(UnavailableStt::new(
         "tinyasr",
         "Naad was built without the `tinyasr` Cargo feature; rebuild with `cargo build --features tinyasr`",
     ))
 }
 
 #[cfg(feature = "tinyasr")]
-fn build_tinyasr(cfg: &NaadConfig) -> Box<dyn SpeechToText> {
+fn build_tinyasr(cfg: &NaadConfig, data_dir: &std::path::Path) -> Arc<dyn SpeechToText> {
     let (Some(model), Some(vad)) = (
         cfg.providers.stt_tinyasr_model.as_ref(),
         cfg.providers.stt_tinyasr_vad.as_ref(),
     ) else {
-        return Box::new(UnavailableStt::new(
+        return Arc::new(UnavailableStt::new(
             "tinyasr",
             "Set providers.stt_tinyasr_model and providers.stt_tinyasr_vad to absolute paths (see docs/TINYASR.md)",
         ));
     };
+    let model = resolve_provider_path(data_dir, model);
+    let vad = resolve_provider_path(data_dir, vad);
     let lang = cfg
         .providers
         .stt_tinyasr_lang
@@ -322,11 +413,11 @@ fn build_tinyasr(cfg: &NaadConfig) -> Box<dyn SpeechToText> {
         .unwrap_or_else(|| "en".into());
     let beam = cfg.providers.stt_tinyasr_beam.unwrap_or(4) as usize;
     let threads = cfg.providers.stt_tinyasr_threads.unwrap_or(1) as usize;
-    let stt = TinyasrStt::from_paths(model, vad, lang, beam, threads);
+    let stt = TinyasrStt::from_paths(&model, &vad, lang, beam, threads);
     if stt.ready() {
-        Box::new(stt)
+        Arc::new(stt)
     } else {
-        Box::new(UnavailableStt::new("tinyasr", stt.error.clone()))
+        Arc::new(UnavailableStt::new("tinyasr", stt.error.clone()))
     }
 }
 
