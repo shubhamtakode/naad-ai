@@ -73,12 +73,7 @@ impl DaemonClient {
     async fn connect(data_dir: &PathBuf, cfg: &NaadConfig) -> anyhow::Result<Self> {
         let base = format!("http://{}", cfg.api.bind_addr);
         let http = reqwest::Client::new();
-        if http
-            .get(format!("{base}/api/health"))
-            .send()
-            .await
-            .is_err()
-        {
+        if http.get(format!("{base}/api/health")).send().await.is_err() {
             anyhow::bail!(
                 "Naad daemon is not running. Start it first: `naad daemon` (or run naad-daemon with NAAD_DATA_DIR set)."
             );
@@ -114,7 +109,11 @@ impl DaemonClient {
         Ok(())
     }
 
-    async fn post_json(&self, path: &str, body: serde_json::Value) -> anyhow::Result<serde_json::Value> {
+    async fn post_json(
+        &self,
+        path: &str,
+        body: serde_json::Value,
+    ) -> anyhow::Result<serde_json::Value> {
         let res = self
             .http
             .post(format!("{}{}", self.base, path))
@@ -135,9 +134,7 @@ impl DaemonClient {
 
 #[tokio::main]
 async fn main() -> anyhow::Result<()> {
-    tracing_subscriber::fmt()
-        .with_env_filter("info")
-        .init();
+    tracing_subscriber::fmt().with_env_filter("info").init();
     let cli = Cli::parse();
     let data_dir = resolve_data_dir(&cli)?;
 
@@ -220,14 +217,12 @@ async fn main() -> anyhow::Result<()> {
             api.post_empty("/api/export").await?;
             println!("export written to {}/export/", data_dir.display());
         }
-        Commands::Config { action } => {
-            match action {
-                ConfigAction::Show => {
-                    let cfg = load_config(&data_dir)?;
-                    println!("{}", toml::to_string_pretty(&cfg)?);
-                }
+        Commands::Config { action } => match action {
+            ConfigAction::Show => {
+                let cfg = load_config(&data_dir)?;
+                println!("{}", toml::to_string_pretty(&cfg)?);
             }
-        }
+        },
     }
     Ok(())
 }

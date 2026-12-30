@@ -90,9 +90,7 @@ async fn download_speech_pack(data_dir: &Path) -> anyhow::Result<()> {
     }
     let dest = models_dir(data_dir);
     tokio::fs::create_dir_all(&dest).await?;
-    let client = Client::builder()
-        .user_agent("naad-setup/0.1")
-        .build()?;
+    let client = Client::builder().user_agent("naad-setup/0.1").build()?;
     fetch_gunzip(&client, DEFAULT_SPEECH_MODEL_GZ, &dest.join("en-ru-uk.tzf")).await?;
     fetch_gunzip(&client, DEFAULT_VAD_MODEL_GZ, &dest.join("silero_vad.onnx")).await?;
     Ok(())
@@ -102,7 +100,13 @@ async fn fetch_gunzip(client: &Client, url: &str, out_path: &Path) -> anyhow::Re
     if out_path.is_file() {
         return Ok(());
     }
-    let bytes = client.get(url).send().await?.error_for_status()?.bytes().await?;
+    let bytes = client
+        .get(url)
+        .send()
+        .await?
+        .error_for_status()?
+        .bytes()
+        .await?;
     let mut decoder = GzDecoder::new(&bytes[..]);
     let mut decoded = Vec::new();
     decoder.read_to_end(&mut decoded)?;

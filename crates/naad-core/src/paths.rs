@@ -2,8 +2,7 @@ use std::path::{Component, Path, PathBuf};
 
 /// True when the path contains a parent-directory (`..`) component.
 pub fn provider_path_has_traversal(p: &Path) -> bool {
-    p.components()
-        .any(|c| matches!(c, Component::ParentDir))
+    p.components().any(|c| matches!(c, Component::ParentDir))
 }
 
 /// Rebuild a path from its components, rejecting `..`. Breaks taint chains from config strings.
@@ -39,7 +38,8 @@ pub fn resolve_provider_asset_path(data_dir: &Path, configured: &Path) -> PathBu
         }
         out
     };
-    rebuild_path_without_traversal(&combined).unwrap_or_else(|| data_dir.join(".invalid-provider-path"))
+    rebuild_path_without_traversal(&combined)
+        .unwrap_or_else(|| data_dir.join(".invalid-provider-path"))
 }
 
 /// Check whether a resolved provider asset path exists and is a regular file.
@@ -54,7 +54,9 @@ mod tests {
     #[test]
     fn rejects_parent_dir_in_config_path() {
         assert!(provider_path_has_traversal(Path::new("../etc/passwd")));
-        assert!(provider_path_has_traversal(Path::new("models/../../secret")));
+        assert!(provider_path_has_traversal(Path::new(
+            "models/../../secret"
+        )));
     }
 
     #[test]

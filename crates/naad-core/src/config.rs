@@ -239,7 +239,8 @@ impl Default for ApiConfig {
 }
 
 pub fn default_data_dir() -> anyhow::Result<PathBuf> {
-    let base = dirs::data_local_dir().ok_or_else(|| anyhow::anyhow!("cannot resolve local data dir"))?;
+    let base =
+        dirs::data_local_dir().ok_or_else(|| anyhow::anyhow!("cannot resolve local data dir"))?;
     Ok(base.join("naad"))
 }
 
@@ -351,7 +352,10 @@ fn validate_whisper_executable(path: &Path) -> anyhow::Result<()> {
     let meta = std::fs::metadata(path)
         .map_err(|e| anyhow::anyhow!("whisper cli path {}: {e}", path.display()))?;
     if !meta.is_file() {
-        anyhow::bail!("whisper cli path must be a regular file: {}", path.display());
+        anyhow::bail!(
+            "whisper cli path must be a regular file: {}",
+            path.display()
+        );
     }
     let file_name = path
         .file_name()

@@ -2,9 +2,7 @@ use std::path::PathBuf;
 use std::sync::Arc;
 
 use chrono::Utc;
-use naad_core::{
-    AudioSegment, AudioSource, SegmentKind, Store, TranscriptSegment,
-};
+use naad_core::{AudioSegment, AudioSource, SegmentKind, Store, TranscriptSegment};
 use naad_extract::{extract_transcript, ExtractionResult};
 use naad_providers::{LanguageModel, SpeechToText, TranscribeInput, TranscribeOutput};
 use tracing::info;

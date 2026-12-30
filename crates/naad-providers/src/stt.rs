@@ -1,7 +1,7 @@
 use async_trait::async_trait;
 use naad_core::{
-    provider_asset_is_file, rebuild_path_without_traversal, resolve_provider_asset_path, AudioSource,
-    NaadConfig,
+    provider_asset_is_file, rebuild_path_without_traversal, resolve_provider_asset_path,
+    AudioSource, NaadConfig,
 };
 use tokio::process::Command;
 use tracing::{debug, warn};
@@ -196,9 +196,7 @@ impl TinyasrStt {
         threads: usize,
     ) -> Self {
         let Some(model) = rebuild_path_without_traversal(model) else {
-            return Self::failed(
-                "tinyasr ASR model path must not contain '..'".into(),
-            );
+            return Self::failed("tinyasr ASR model path must not contain '..'".into());
         };
         let Some(vad) = rebuild_path_without_traversal(vad) else {
             return Self::failed("tinyasr VAD path must not contain '..'".into());
@@ -210,10 +208,7 @@ impl TinyasrStt {
             ));
         }
         if !provider_asset_is_file(&vad) {
-            return Self::failed(format!(
-                "tinyasr VAD model not found at {}",
-                vad.display()
-            ));
+            return Self::failed(format!("tinyasr VAD model not found at {}", vad.display()));
         }
         match tinyasr::Models::load_file(&model, &vad) {
             Ok(mut m) => {
@@ -270,11 +265,7 @@ impl SpeechToText for TinyasrStt {
                 confidence: Some(0.0),
             });
         }
-        let pcm = resample_to_rate(
-            &input.samples,
-            input.sample_rate,
-            tinyasr::SAMPLE_RATE,
-        );
+        let pcm = resample_to_rate(&input.samples, input.sample_rate, tinyasr::SAMPLE_RATE);
         let lang = self.lang.clone();
         let beam = self.beam;
         let models = Arc::clone(models);
@@ -339,7 +330,10 @@ pub(crate) fn words_to_text(words: &[tinyasr::Word]) -> String {
 }
 
 /// Relative model paths resolve under `data_dir` (no `..`); see [`resolve_provider_asset_path`].
-pub fn resolve_provider_path(data_dir: &std::path::Path, p: &std::path::Path) -> std::path::PathBuf {
+pub fn resolve_provider_path(
+    data_dir: &std::path::Path,
+    p: &std::path::Path,
+) -> std::path::PathBuf {
     resolve_provider_asset_path(data_dir, p)
 }
 
@@ -353,8 +347,7 @@ pub fn build_stt(cfg: &NaadConfig, data_dir: &std::path::Path) -> Arc<dyn Speech
                 .unwrap_or_else(|| std::path::PathBuf::from("whisper"));
             let model = resolve_provider_path(
                 data_dir,
-                &cfg
-                    .providers
+                &cfg.providers
                     .stt_whisper_model
                     .clone()
                     .unwrap_or_else(|| std::path::PathBuf::from("models/ggml-base.en.bin")),

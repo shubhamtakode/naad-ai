@@ -8,7 +8,7 @@ use axum::{
     Json, Router,
 };
 use naad_core::{
-    export::export_snapshot, save_config, validate_config, TaskStatus, ListeningState, SummaryKind,
+    export::export_snapshot, save_config, validate_config, ListeningState, SummaryKind, TaskStatus,
 };
 use naad_extract::ask_naad;
 use naad_pipeline::{NaadRuntime, SttNotReady};
@@ -55,7 +55,10 @@ pub fn router(runtime: NaadRuntime, api_token: String) -> Router {
         )
         .route("/api/setup/finish", post(crate::setup::finish_setup))
         .route("/api/setup/ollama-pull", post(crate::setup::ollama_pull))
-        .nest_service("/", ServeDir::new(ui_dir).append_index_html_on_directories(true))
+        .nest_service(
+            "/",
+            ServeDir::new(ui_dir).append_index_html_on_directories(true),
+        )
         .with_state(state)
 }
 
@@ -347,13 +350,7 @@ impl IntoResponse for AppError {
         } else {
             self.1
         };
-        (
-            status,
-            Json(ErrorBody {
-                error: msg,
-            }),
-        )
-            .into_response()
+        (status, Json(ErrorBody { error: msg })).into_response()
     }
 }
 

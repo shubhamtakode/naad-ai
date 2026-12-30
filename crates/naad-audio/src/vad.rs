@@ -88,7 +88,8 @@ impl SegmentBuilder {
             .map(|t| now.duration_since(t))
             .unwrap_or(Duration::ZERO);
 
-        if silence_elapsed >= self.vad.cfg.silence_end || segment_elapsed >= self.vad.cfg.max_segment
+        if silence_elapsed >= self.vad.cfg.silence_end
+            || segment_elapsed >= self.vad.cfg.max_segment
         {
             self.speech_active = false;
             let started = self.segment_started.unwrap_or(now);

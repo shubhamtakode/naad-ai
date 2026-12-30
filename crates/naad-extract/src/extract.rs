@@ -1,7 +1,5 @@
 use chrono::{DateTime, Duration, NaiveTime, TimeZone, Utc};
-use naad_core::{
-    CalendarEvent, Reminder, TaskItem, TaskStatus, TranscriptSegment,
-};
+use naad_core::{CalendarEvent, Reminder, TaskItem, TaskStatus, TranscriptSegment};
 use naad_providers::{extract_task_phrases, LanguageModel};
 use regex::Regex;
 use serde::Deserialize;
@@ -232,8 +230,8 @@ pub fn parse_llm_payload(raw: &str, t: &TranscriptSegment) -> anyhow::Result<Ext
         let Some(starts_at) = parse_iso_datetime(ev.starts_at.as_deref()) else {
             continue;
         };
-        let ends_at =
-            parse_iso_datetime(ev.ends_at.as_deref()).or_else(|| Some(starts_at + Duration::hours(1)));
+        let ends_at = parse_iso_datetime(ev.ends_at.as_deref())
+            .or_else(|| Some(starts_at + Duration::hours(1)));
         out.events.push(CalendarEvent {
             id: Uuid::new_v4(),
             title: title.into(),

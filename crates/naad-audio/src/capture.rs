@@ -192,10 +192,8 @@ fn run_mic_loop(
                     if stop_cb.load(Ordering::SeqCst) || paused_cb.load(Ordering::SeqCst) {
                         return;
                     }
-                    let floats: Vec<f32> = data
-                        .iter()
-                        .map(|s| *s as f32 / i16::MAX as f32)
-                        .collect();
+                    let floats: Vec<f32> =
+                        data.iter().map(|s| *s as f32 / i16::MAX as f32).collect();
                     process_frames(
                         &floats,
                         channels,
