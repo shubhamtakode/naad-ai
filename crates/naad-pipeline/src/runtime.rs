@@ -1,0 +1,212 @@
+use std::path::PathBuf;
+use std::sync::{Arc, Mutex};
+use std::time::Duration;
+
+use naad_audio::{CaptureController, CaptureEvent, DualCaptureOptions};
+use naad_core::{
+    load_config, save_config, ListeningState, NaadConfig, SegmentKind, Store,
+};
+use naad_extract::summarize::{gather_and_insert_summary, gather_draft};
+use naad_providers::ProviderRegistry;
+use tokio::sync::RwLock;
+use tracing::{error, info};
+use uuid::Uuid;
+
+use crate::segment_processor::{persist_segment, process_segment_parts, SegmentJob};
+
+pub struct NaadRuntime {
+    pub data_dir: PathBuf,
+    pub config: Arc<RwLock<NaadConfig>>,
+    pub store: Arc<Mutex<Store>>,
+    pub providers: Arc<RwLock<ProviderRegistry>>,
+    pub listening: Arc<RwLock<ListeningState>>,
+    session_id: Arc<Mutex<Option<Uuid>>>,
+    capture: Arc<std::sync::Mutex<Option<CaptureController>>>,
+}
+
+impl NaadRuntime {
+    pub fn bootstrap(data_dir: PathBuf) -> anyhow::Result<Self> {
+        std::fs::create_dir_all(&data_dir)?;
+        let mut cfg = load_config(&data_dir)?;
+        cfg.general.data_dir = Some(data_dir.clone());
+        save_config(&data_dir, &cfg)?;
+        let store = Store::open(&data_dir)?;
+        let session = store.active_session()?.map(|s| s.id);
+        Ok(Self {
+            providers: Arc::new(RwLock::new(ProviderRegistry::from_config(&cfg))),
+            config: Arc::new(RwLock::new(cfg)),
+            store: Arc::new(Mutex::new(store)),
+            listening: Arc::new(RwLock::new(ListeningState::Paused)),
+            session_id: Arc::new(Mutex::new(session)),
+            capture: Arc::new(Mutex::new(None)),
+            data_dir,
+        })
+    }
+
+    pub async fn start_listening(&self) -> anyhow::Result<()> {
+        {
+            let mut listen = self.listening.write().await;
+            if *listen == ListeningState::Listening {
+                return Ok(());
+            }
+            *listen = ListeningState::Listening;
+        }
+
+        let cfg = self.config.read().await.clone();
+        let mut session_id = self.session_id.lock().unwrap();
+        if session_id.is_none() {
+            let store = self.store.lock().unwrap();
+            let s = store.open_session(None)?;
+            *session_id = Some(s.id);
+        }
+
+        let (tx, rx) = std::sync::mpsc::channel();
+        let opts = DualCaptureOptions {
+            sample_rate: cfg.capture.sample_rate,
+            vad: naad_audio::vad::VadConfig {
+                energy_threshold: cfg.capture.vad_energy_threshold,
+                silence_end: Duration::from_millis(cfg.capture.silence_end_ms),
+                max_segment: Duration::from_secs(cfg.capture.max_segment_secs),
+            },
+            listen_mic: cfg.capture.listen_mic,
+            listen_system: cfg.capture.listen_system,
+            audio_dir: self.data_dir.join("audio"),
+        };
+        let controller = CaptureController::start(opts, tx)?;
+        *self.capture.lock().unwrap() = Some(controller);
+
+        let store = self.store.clone();
+        let providers = self.providers.clone();
+        let listening = self.listening.clone();
+        let sid = *session_id;
+        tokio::spawn(async move {
+            while let Ok(event) = rx.recv() {
+                match event {
+                    CaptureEvent::SegmentReady {
+                        source,
+                        samples,
+                        sample_rate,
+                        wav_path,
+                    } => {
+                        let mut l = listening.write().await;
+                        *l = ListeningState::Processing;
+                        drop(l);
+                        if let Some(session_id) = sid {
+                            let job = SegmentJob {
+                                session_id,
+                                source,
+                                samples,
+                                sample_rate,
+                                wav_path,
+                                kind: if source == naad_core::AudioSource::Me {
+                                    SegmentKind::VoiceNote
+                                } else {
+                                    SegmentKind::Meeting
+                                },
+                            };
+                            let transcribed = {
+                                let providers = providers.read().await;
+                                process_segment_parts(&providers, job).await
+                            };
+                            match transcribed {
+                                Ok((job, stt_out)) => {
+                                    let store = store.lock().unwrap();
+                                    if let Err(err) = persist_segment(&store, job, stt_out) {
+                                        error!(%err, "segment persistence failed");
+                                    }
+                                }
+                                Err(err) => error!(%err, "segment processing failed"),
+                            }
+                        }
+                        let mut l = listening.write().await;
+                        *l = ListeningState::Listening;
+                    }
+                    CaptureEvent::Status(msg) => info!(msg, "capture status"),
+                }
+            }
+        });
+        Ok(())
+    }
+
+    pub fn pause_listening(&self) -> anyhow::Result<()> {
+        if let Some(c) = self.capture.lock().unwrap().as_ref() {
+            c.pause();
+        }
+        Ok(())
+    }
+
+    pub fn resume_listening(&self) -> anyhow::Result<()> {
+        if let Some(c) = self.capture.lock().unwrap().as_ref() {
+            c.resume();
+        }
+        Ok(())
+    }
+
+    pub async fn stop_listening(&self) -> anyhow::Result<()> {
+        if let Some(c) = self.capture.lock().unwrap().take() {
+            c.stop();
+        }
+        let mut listen = self.listening.write().await;
+        *listen = ListeningState::Paused;
+        Ok(())
+    }
+
+    pub async fn run_summary(&self, kind: naad_core::SummaryKind) -> anyhow::Result<()> {
+        let (start, end, kind) = match kind {
+            naad_core::SummaryKind::MorningBriefing => {
+                let start = chrono::Utc::now() - chrono::Duration::hours(12);
+                let end = chrono::Utc::now() + chrono::Duration::hours(24);
+                (start, end, naad_core::SummaryKind::MorningBriefing)
+            }
+            _ => {
+                let end = chrono::Utc::now();
+                let start = end - chrono::Duration::hours(24);
+                (
+                    start,
+                    end,
+                    if matches!(kind, naad_core::SummaryKind::OnDemand) {
+                        naad_core::SummaryKind::OnDemand
+                    } else {
+                        naad_core::SummaryKind::EveningDigest
+                    },
+                )
+            }
+        };
+
+        let draft = {
+            let store = self.store.lock().unwrap();
+            gather_draft(&store, kind, start, end)?
+        };
+        let enriched = {
+            let providers = self.providers.read().await;
+            let system = "You are Naad, a local-first personal assistant. Produce concise markdown with sections: Highlights, Decisions, Action items, Tomorrow priorities.";
+            providers
+                .llm
+                .complete(system, &draft.markdown)
+                .await
+                .unwrap_or(draft.markdown)
+        };
+        let summary = {
+            let store = self.store.lock().unwrap();
+            gather_and_insert_summary(&store, draft.kind, enriched)?
+        };
+        let title = match kind {
+            naad_core::SummaryKind::MorningBriefing => "Morning briefing ready",
+            naad_core::SummaryKind::EveningDigest => "Evening digest ready",
+            naad_core::SummaryKind::OnDemand => "Summary ready",
+        };
+        let preview = summary.content_md.chars().take(160).collect::<String>();
+        let providers = self.providers.read().await;
+        providers.notifier.notify(title, &preview).await?;
+        let path = self
+            .data_dir
+            .join("summaries")
+            .join(format!(
+                "{}-{}.md",
+                summary.day,
+                title.replace(' ', "_").to_lowercase()
+            ));
+        std::fs::write(path, &summary.content_md)?;
+        Ok(())
+    }
+}
