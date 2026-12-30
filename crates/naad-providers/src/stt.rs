@@ -1,10 +1,10 @@
-use std::sync::Arc;
-
 use async_trait::async_trait;
 use naad_core::{AudioSource, NaadConfig};
-use tinyasr::{Transcription, Word, SAMPLE_RATE};
 use tokio::process::Command;
 use tracing::{debug, warn};
+
+#[cfg(feature = "tinyasr")]
+use std::sync::Arc;
 
 #[derive(Debug, Clone)]
 pub struct TranscribeInput {
@@ -23,7 +23,41 @@ pub struct TranscribeOutput {
 #[async_trait]
 pub trait SpeechToText: Send + Sync {
     fn id(&self) -> &'static str;
+    /// Whether the provider can transcribe (models/binary present, feature enabled, etc.).
+    fn ready(&self) -> bool {
+        true
+    }
     async fn transcribe(&self, input: TranscribeInput) -> anyhow::Result<TranscribeOutput>;
+}
+
+/// Configured provider that cannot run (missing build feature, paths, or failed model load).
+pub struct UnavailableStt {
+    provider_id: &'static str,
+    reason: String,
+}
+
+impl UnavailableStt {
+    pub fn new(provider_id: &'static str, reason: impl Into<String>) -> Self {
+        Self {
+            provider_id,
+            reason: reason.into(),
+        }
+    }
+}
+
+#[async_trait]
+impl SpeechToText for UnavailableStt {
+    fn id(&self) -> &'static str {
+        self.provider_id
+    }
+
+    fn ready(&self) -> bool {
+        false
+    }
+
+    async fn transcribe(&self, _input: TranscribeInput) -> anyhow::Result<TranscribeOutput> {
+        anyhow::bail!("{}", self.reason)
+    }
 }
 
 pub struct EchoStt;
@@ -98,12 +132,15 @@ impl SpeechToText for WhisperCliStt {
     }
 }
 
+#[cfg(feature = "tinyasr")]
 pub struct TinyasrStt {
     models: Option<Arc<tinyasr::Models>>,
     lang: String,
     beam: usize,
+    error: String,
 }
 
+#[cfg(feature = "tinyasr")]
 impl TinyasrStt {
     pub fn from_paths(
         model: &std::path::Path,
@@ -112,50 +149,70 @@ impl TinyasrStt {
         beam: usize,
         threads: usize,
     ) -> Self {
-        let models = if model.exists() && vad.exists() {
-            match tinyasr::Models::load_file(model, vad) {
-                Ok(mut m) => {
-                    m.set_threads(threads);
-                    Some(Arc::new(m))
-                }
-                Err(reason) => {
-                    warn!(%reason, path = %model.display(), "tinyasr model load failed");
-                    None
+        if !model.is_file() {
+            return Self::failed(format!(
+                "tinyasr ASR model not found at {}",
+                model.display()
+            ));
+        }
+        if !vad.is_file() {
+            return Self::failed(format!(
+                "tinyasr VAD model not found at {}",
+                vad.display()
+            ));
+        }
+        match tinyasr::Models::load_file(model, vad) {
+            Ok(mut m) => {
+                m.set_threads(threads);
+                Self {
+                    models: Some(Arc::new(m)),
+                    lang,
+                    beam: beam.max(1),
+                    error: String::new(),
                 }
             }
-        } else {
-            warn!(
-                model = %model.display(),
-                vad = %vad.display(),
-                "tinyasr model or VAD file missing, falling back to echo STT at runtime"
-            );
-            None
-        };
+            Err(reason) => Self::failed(format!("tinyasr model load failed: {reason}")),
+        }
+    }
+
+    fn failed(error: String) -> Self {
+        warn!(%error, "tinyasr unavailable");
         Self {
-            models,
-            lang,
-            beam: beam.max(1),
+            models: None,
+            lang: String::new(),
+            beam: 1,
+            error,
         }
     }
 }
 
+#[cfg(feature = "tinyasr")]
 #[async_trait]
 impl SpeechToText for TinyasrStt {
     fn id(&self) -> &'static str {
         "tinyasr"
     }
 
+    fn ready(&self) -> bool {
+        self.models.is_some()
+    }
+
     async fn transcribe(&self, input: TranscribeInput) -> anyhow::Result<TranscribeOutput> {
-        let Some(models) = self.models.as_ref() else {
-            return EchoStt.transcribe(input).await;
-        };
+        let models = self
+            .models
+            .as_ref()
+            .ok_or_else(|| anyhow::anyhow!("{}", self.error))?;
         if input.samples.is_empty() {
             return Ok(TranscribeOutput {
                 text: String::new(),
                 confidence: Some(0.0),
             });
         }
-        let pcm = resample_to_rate(&input.samples, input.sample_rate, SAMPLE_RATE);
+        let pcm = resample_to_rate(
+            &input.samples,
+            input.sample_rate,
+            tinyasr::SAMPLE_RATE,
+        );
         let lang = self.lang.clone();
         let beam = self.beam;
         let models = Arc::clone(models);
@@ -169,12 +226,15 @@ impl SpeechToText for TinyasrStt {
     }
 }
 
+#[cfg(feature = "tinyasr")]
 fn transcribe_pcm(
     models: &tinyasr::Models,
     lang: &str,
     beam: usize,
     pcm: &[f32],
 ) -> anyhow::Result<String> {
+    use tinyasr::Transcription;
+
     let mut job = Transcription::new(models, lang, beam).map_err(anyhow::Error::msg)?;
     job.push(pcm);
     job.finish();
@@ -185,6 +245,7 @@ fn transcribe_pcm(
     Ok(words_to_text(&pieces))
 }
 
+#[cfg_attr(not(feature = "tinyasr"), allow(dead_code))]
 pub(crate) fn resample_to_rate(samples: &[f32], from_rate: u32, to_rate: u32) -> Vec<f32> {
     if from_rate == 0 || from_rate == to_rate {
         return samples.to_vec();
@@ -203,7 +264,8 @@ pub(crate) fn resample_to_rate(samples: &[f32], from_rate: u32, to_rate: u32) ->
     out
 }
 
-pub(crate) fn words_to_text(words: &[Word]) -> String {
+#[cfg(feature = "tinyasr")]
+pub(crate) fn words_to_text(words: &[tinyasr::Word]) -> String {
     let mut text = String::new();
     for w in words {
         if !w.join && !text.is_empty() {
@@ -229,27 +291,42 @@ pub fn build_stt(cfg: &NaadConfig) -> Box<dyn SpeechToText> {
                 .unwrap_or_else(|| std::path::PathBuf::from("models/ggml-base.en.bin"));
             Box::new(WhisperCliStt { binary, model })
         }
-        "tinyasr" => {
-            let model = cfg
-                .providers
-                .stt_tinyasr_model
-                .clone()
-                .unwrap_or_else(|| std::path::PathBuf::from("models/en-ru-uk.tzf"));
-            let vad = cfg
-                .providers
-                .stt_tinyasr_vad
-                .clone()
-                .unwrap_or_else(|| std::path::PathBuf::from("models/silero_vad.onnx"));
-            let lang = cfg
-                .providers
-                .stt_tinyasr_lang
-                .clone()
-                .unwrap_or_else(|| "en".into());
-            let beam = cfg.providers.stt_tinyasr_beam.unwrap_or(4) as usize;
-            let threads = cfg.providers.stt_tinyasr_threads.unwrap_or(1) as usize;
-            Box::new(TinyasrStt::from_paths(&model, &vad, lang, beam, threads))
-        }
+        "tinyasr" => build_tinyasr(cfg),
         _ => Box::new(EchoStt),
+    }
+}
+
+#[cfg(not(feature = "tinyasr"))]
+fn build_tinyasr(_cfg: &NaadConfig) -> Box<dyn SpeechToText> {
+    Box::new(UnavailableStt::new(
+        "tinyasr",
+        "Naad was built without the `tinyasr` Cargo feature; rebuild with `cargo build --features tinyasr`",
+    ))
+}
+
+#[cfg(feature = "tinyasr")]
+fn build_tinyasr(cfg: &NaadConfig) -> Box<dyn SpeechToText> {
+    let (Some(model), Some(vad)) = (
+        cfg.providers.stt_tinyasr_model.as_ref(),
+        cfg.providers.stt_tinyasr_vad.as_ref(),
+    ) else {
+        return Box::new(UnavailableStt::new(
+            "tinyasr",
+            "Set providers.stt_tinyasr_model and providers.stt_tinyasr_vad to absolute paths (see docs/TINYASR.md)",
+        ));
+    };
+    let lang = cfg
+        .providers
+        .stt_tinyasr_lang
+        .clone()
+        .unwrap_or_else(|| "en".into());
+    let beam = cfg.providers.stt_tinyasr_beam.unwrap_or(4) as usize;
+    let threads = cfg.providers.stt_tinyasr_threads.unwrap_or(1) as usize;
+    let stt = TinyasrStt::from_paths(model, vad, lang, beam, threads);
+    if stt.ready() {
+        Box::new(stt)
+    } else {
+        Box::new(UnavailableStt::new("tinyasr", stt.error.clone()))
     }
 }
 
@@ -265,43 +342,61 @@ mod tests {
     }
 
     #[test]
-    fn words_to_text_inserts_spaces() {
-        let words = vec![
-            Word {
-                text: "Hello,".into(),
-                start: 0.0,
-                end: 0.2,
-                join: false,
-            },
-            Word {
-                text: "world".into(),
-                start: 0.2,
-                end: 0.5,
-                join: false,
-            },
-        ];
-        assert_eq!(words_to_text(&words), "Hello, world");
+    fn unavailable_stt_is_not_ready_and_errors() {
+        let stt = UnavailableStt::new("tinyasr", "missing models");
+        assert!(!stt.ready());
+        let rt = tokio::runtime::Runtime::new().unwrap();
+        let err = rt.block_on(stt.transcribe(TranscribeInput {
+            samples: vec![0.0; 100],
+            sample_rate: 16_000,
+            source: AudioSource::Me,
+            wav_path: None,
+        }));
+        assert!(err.is_err());
     }
 
-    #[tokio::test]
-    async fn tinyasr_without_models_echoes() {
-        let stt = TinyasrStt::from_paths(
-            std::path::Path::new("/nonexistent/model.tzf"),
-            std::path::Path::new("/nonexistent/vad.onnx"),
-            "en".into(),
-            4,
-            1,
-        );
-        assert_eq!(stt.id(), "tinyasr");
-        let out = stt
-            .transcribe(TranscribeInput {
-                samples: vec![0.0; 8_000],
-                sample_rate: 16_000,
-                source: AudioSource::Me,
-                wav_path: None,
-            })
-            .await
-            .unwrap();
-        assert!(out.text.contains("voice captured locally"));
+    #[cfg(feature = "tinyasr")]
+    mod with_tinyasr {
+        use super::*;
+
+        #[test]
+        fn words_to_text_inserts_spaces() {
+            let words = vec![
+                tinyasr::Word {
+                    text: "Hello,".into(),
+                    start: 0.0,
+                    end: 0.2,
+                    join: false,
+                },
+                tinyasr::Word {
+                    text: "world".into(),
+                    start: 0.2,
+                    end: 0.5,
+                    join: false,
+                },
+            ];
+            assert_eq!(words_to_text(&words), "Hello, world");
+        }
+
+        #[tokio::test]
+        async fn tinyasr_missing_models_not_ready() {
+            let stt = TinyasrStt::from_paths(
+                std::path::Path::new("/nonexistent/model.tzf"),
+                std::path::Path::new("/nonexistent/vad.onnx"),
+                "en".into(),
+                4,
+                1,
+            );
+            assert!(!stt.ready());
+            assert!(stt
+                .transcribe(TranscribeInput {
+                    samples: vec![0.0; 8_000],
+                    sample_rate: 16_000,
+                    source: AudioSource::Me,
+                    wav_path: None,
+                })
+                .await
+                .is_err());
+        }
     }
 }

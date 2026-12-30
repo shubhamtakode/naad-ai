@@ -81,6 +81,7 @@ async fn status(State(st): State<AppState>) -> impl IntoResponse {
         "listening": listening,
         "offline_local_mode": providers.offline_local_mode,
         "stt": providers.stt.id(),
+        "stt_ready": providers.stt.ready(),
         "llm": providers.llm.id(),
         "api_token": st.api_token.as_str(),
         "enable_local_agents_api": agents_api,

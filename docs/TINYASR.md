@@ -10,14 +10,22 @@ Naad can use [tinyasr](https://github.com/dkaraush/tinyasr) as an on-device spee
 - **Mono 16 kHz float** audio — matches Naad capture defaults.
 - **75+ languages**; each recognition run uses **one** language code (use [tinylid](https://github.com/dkaraush/tinyasr) in-app later for auto-detect).
 
-Naad links tinyasr as a **git dependency** and calls `tinyasr::Transcription` in-process (no subprocess). If model files are missing or fail to load, behavior matches `local_echo` with a warning.
+Naad links tinyasr **only when built with the `tinyasr` Cargo feature** and calls `tinyasr::Transcription` in-process. Missing paths, a failed load, or a build without the feature surfaces as `stt_ready: false` on `/api/status` and **errors from transcription** (no silent echo placeholder).
+
+## Build
+
+```bash
+cargo build --release --features tinyasr
+```
+
+The default workspace build omits tinyasr so `local_echo` users do not compile the Zipformer/ONNX stack.
 
 ## User setup
 
 1. **Download models** from [HuggingFace TinyASR](https://huggingface.co/TelegramMessenger/TinyASR) or clone [dkaraush/tinyasr](https://github.com/dkaraush/tinyasr) and use files under `models/`.
-2. **Gunzip** the `.tzf.gz` file for your language pack to a plain `.tzf` (the library does not read `.gz` directly via `load_file`).
-3. **Silero VAD**: obtain `silero_vad.onnx` (v5 or v6) — for example from the [Silero VAD repo](https://github.com/snakers4/silero-vad) — and point `stt_tinyasr_vad` at it.
-4. Configure `config.toml`:
+2. **Gunzip** the `.tzf.gz` recognizer pack for your languages to a plain `.tzf` (`load_file` does not read `.gz`).
+3. **Gunzip** `models/silero_vad.onnx.gz` from the same tinyasr/HuggingFace tree to `silero_vad.onnx` (use this file — not a random export from elsewhere).
+4. Configure **absolute paths** in `config.toml`:
 
 ```toml
 [providers]
@@ -29,7 +37,7 @@ stt_tinyasr_lang = "en"          # must match a language in the .tzf pack
 # stt_tinyasr_threads = 4        # optional parallelism
 ```
 
-5. Rebuild Naad (`cargo build --release`). First build compiles tinyasr (~1–2 minutes).
+5. Rebuild with `--features tinyasr` and confirm `GET /api/status` shows `"stt_ready": true`.
 
 ## Alternatives considered
 
