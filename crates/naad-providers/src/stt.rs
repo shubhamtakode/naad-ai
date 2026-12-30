@@ -1,5 +1,5 @@
 use async_trait::async_trait;
-use naad_core::{AudioSource, NaadConfig};
+use naad_core::{provider_path_has_traversal, resolve_provider_asset_path, AudioSource, NaadConfig};
 use tokio::process::Command;
 use tracing::{debug, warn};
 
@@ -192,6 +192,11 @@ impl TinyasrStt {
         beam: usize,
         threads: usize,
     ) -> Self {
+        if provider_path_has_traversal(model) || provider_path_has_traversal(vad) {
+            return Self::failed(
+                "tinyasr model/VAD paths must not contain '..' (use absolute paths or paths under the data directory)".into(),
+            );
+        }
         if !model.is_file() {
             return Self::failed(format!(
                 "tinyasr ASR model not found at {}",
@@ -327,14 +332,14 @@ pub(crate) fn words_to_text(words: &[tinyasr::Word]) -> String {
     text.trim().to_string()
 }
 
-/// Relative model paths resolve against `data_dir` first, then the process CWD.
+/// Relative model paths resolve under `data_dir` (no `..`); see [`resolve_provider_asset_path`].
 pub fn resolve_provider_path(data_dir: &std::path::Path, p: &std::path::Path) -> std::path::PathBuf {
-    if p.is_absolute() {
-        return p.to_path_buf();
+    let resolved = resolve_provider_asset_path(data_dir, p);
+    if resolved.exists() {
+        return resolved;
     }
-    let in_data = data_dir.join(p);
-    if in_data.exists() {
-        return in_data;
+    if p.is_absolute() || provider_path_has_traversal(p) {
+        return resolved;
     }
     p.to_path_buf()
 }
