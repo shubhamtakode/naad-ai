@@ -68,11 +68,21 @@ pre {
 }
 
 .logo {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.55rem;
   font-weight: 700;
   font-size: 1.25rem;
   color: var(--text);
   text-decoration: none;
   letter-spacing: -0.02em;
+}
+
+.logo img {
+  display: block;
+  width: 2rem;
+  height: 2rem;
+  border-radius: 0.45rem;
 }
 
 nav {
