@@ -1,0 +1,61 @@
+<!DOCTYPE html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Naad</title>
+    <link rel="stylesheet" href="/styles.css" />
+  </head>
+  <body>
+    <header class="top">
+      <div class="brand">
+        <span class="logo" aria-hidden="true">◉</span>
+        <h1>Naad</h1>
+        <span id="status-pill" class="pill">…</span>
+      </div>
+      <div class="controls">
+        <button id="btn-start" type="button">Listen</button>
+        <button id="btn-pause" type="button" class="ghost">Pause</button>
+        <button id="btn-digest" type="button" class="ghost">Evening digest</button>
+      </div>
+    </header>
+
+    <main class="grid">
+      <section class="card span-2">
+        <h2>Today</h2>
+        <p class="muted" id="offline-banner" hidden>Offline local mode — all data stays on this device.</p>
+        <div id="timeline" class="timeline"></div>
+      </section>
+
+      <section class="card">
+        <h2>Tasks</h2>
+        <ul id="tasks" class="list"></ul>
+      </section>
+
+      <section class="card">
+        <h2>Calendar</h2>
+        <ul id="events" class="list"></ul>
+      </section>
+
+      <section class="card span-2 ask">
+        <h2>Ask Naad</h2>
+        <form id="ask-form">
+          <input
+            id="ask-input"
+            type="search"
+            placeholder="What did we agree on about…?"
+            autocomplete="off"
+          />
+          <button type="submit">Search memory</button>
+        </form>
+        <pre id="ask-output" class="ask-output"></pre>
+      </section>
+    </main>
+
+    <footer class="foot">
+      <span>Local-first · No cloud required</span>
+      <span id="providers"></span>
+    </footer>
+    <script src="/app.js"></script>
+  </body>
+</html>

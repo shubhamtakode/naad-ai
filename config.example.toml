@@ -1,0 +1,32 @@
+[general]
+onboarding_complete = false
+
+[capture]
+listen_mic = true
+listen_system = true
+sample_rate = 16000
+vad_energy_threshold = 0.012
+silence_end_ms = 800
+max_segment_secs = 120
+
+[summaries]
+morning_briefing_time = "08:00"
+evening_digest_time = "18:00"
+notify_on_digest = true
+
+[providers]
+stt = "local_echo"       # or "whisper_cli"
+llm = "heuristic"        # or "ollama"
+notifier = "desktop"     # or "log"
+# stt_whisper_cli = "/usr/local/bin/whisper"
+# stt_whisper_model = "/models/ggml-base.en.bin"
+# ollama_base_url = "http://127.0.0.1:11434"
+# ollama_model = "llama3.2"
+
+[privacy]
+retention_days = 365
+telemetry = false
+
+[api]
+bind_addr = "127.0.0.1:9473"
+enable_local_agents_api = false
