@@ -1,0 +1,98 @@
+use std::path::{Path, PathBuf};
+
+use crate::NaadConfig;
+
+/// Hugging Face TinyASR pack used for default English-centric setup.
+pub const DEFAULT_SPEECH_MODEL_GZ: &str =
+    "https://huggingface.co/TelegramMessenger/TinyASR/resolve/main/en-ru-uk.tzf.gz";
+pub const DEFAULT_VAD_MODEL_GZ: &str =
+    "https://huggingface.co/TelegramMessenger/TinyASR/resolve/main/silero_vad.onnx.gz";
+
+pub const DEFAULT_SPEECH_MODEL_FILE: &str = "en-ru-uk.tzf";
+pub const DEFAULT_VAD_FILE: &str = "silero_vad.onnx";
+pub const DEFAULT_STT_LANG: &str = "en";
+pub const DEFAULT_OLLAMA_MODEL: &str = "llama3.2";
+
+pub fn models_dir(data_dir: &Path) -> PathBuf {
+    data_dir.join("models")
+}
+
+pub fn default_speech_model_rel() -> PathBuf {
+    PathBuf::from("models").join(DEFAULT_SPEECH_MODEL_FILE)
+}
+
+pub fn default_vad_rel() -> PathBuf {
+    PathBuf::from("models").join(DEFAULT_VAD_FILE)
+}
+
+/// Optional directory shipped next to release binaries (`NAAD_RESOURCE_DIR` or `<exe>/resources`).
+pub fn install_resource_dir() -> Option<PathBuf> {
+    if let Ok(dir) = std::env::var("NAAD_RESOURCE_DIR") {
+        return Some(PathBuf::from(dir));
+    }
+    let exe = std::env::current_exe().ok()?;
+    let resources = exe.parent()?.join("resources");
+    if resources.is_dir() {
+        return Some(resources);
+    }
+    None
+}
+
+pub fn speech_model_path(data_dir: &Path) -> PathBuf {
+    models_dir(data_dir).join(DEFAULT_SPEECH_MODEL_FILE)
+}
+
+pub fn vad_model_path(data_dir: &Path) -> PathBuf {
+    models_dir(data_dir).join(DEFAULT_VAD_FILE)
+}
+
+pub fn speech_assets_ready(data_dir: &Path) -> bool {
+    speech_model_path(data_dir).is_file() && vad_model_path(data_dir).is_file()
+}
+
+/// Fill unset provider paths and Ollama defaults for packaged installs.
+pub fn hydrate_setup_defaults(cfg: &mut NaadConfig, data_dir: &Path) {
+    if cfg.providers.stt_tinyasr_model.is_none() {
+        cfg.providers.stt_tinyasr_model = Some(default_speech_model_rel());
+    }
+    if cfg.providers.stt_tinyasr_vad.is_none() {
+        cfg.providers.stt_tinyasr_vad = Some(default_vad_rel());
+    }
+    if cfg.providers.stt_tinyasr_lang.is_none() {
+        cfg.providers.stt_tinyasr_lang = Some(DEFAULT_STT_LANG.into());
+    }
+    if cfg.providers.ollama_base_url.is_none() {
+        cfg.providers.ollama_base_url = Some("http://127.0.0.1:11434".into());
+    }
+    if cfg.providers.ollama_model.is_none() {
+        cfg.providers.ollama_model = Some(DEFAULT_OLLAMA_MODEL.into());
+    }
+    cfg.general.data_dir = Some(data_dir.to_path_buf());
+}
+
+#[derive(Debug, Clone, serde::Serialize)]
+pub struct SetupStatus {
+    pub onboarding_complete: bool,
+    pub speech_assets_ready: bool,
+    pub data_dir: String,
+    pub ollama_base_url: String,
+    pub ollama_model: String,
+}
+
+pub fn setup_status(cfg: &NaadConfig, data_dir: &Path) -> SetupStatus {
+    SetupStatus {
+        onboarding_complete: cfg.general.onboarding_complete,
+        speech_assets_ready: speech_assets_ready(data_dir),
+        data_dir: data_dir.display().to_string(),
+        ollama_base_url: cfg
+            .providers
+            .ollama_base_url
+            .clone()
+            .unwrap_or_else(|| "http://127.0.0.1:11434".into()),
+        ollama_model: cfg
+            .providers
+            .ollama_model
+            .clone()
+            .unwrap_or_else(|| DEFAULT_OLLAMA_MODEL.into()),
+    }
+}

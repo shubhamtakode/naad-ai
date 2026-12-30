@@ -1,5 +1,6 @@
 mod api;
 mod auth;
+mod setup;
 
 use std::net::SocketAddr;
 use std::path::PathBuf;

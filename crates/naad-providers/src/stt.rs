@@ -395,17 +395,18 @@ fn build_tinyasr(_cfg: &NaadConfig, _data_dir: &std::path::Path) -> Arc<dyn Spee
 
 #[cfg(feature = "tinyasr")]
 fn build_tinyasr(cfg: &NaadConfig, data_dir: &std::path::Path) -> Arc<dyn SpeechToText> {
-    let (Some(model), Some(vad)) = (
-        cfg.providers.stt_tinyasr_model.as_ref(),
-        cfg.providers.stt_tinyasr_vad.as_ref(),
-    ) else {
-        return Arc::new(UnavailableStt::new(
-            "tinyasr",
-            "Set providers.stt_tinyasr_model and providers.stt_tinyasr_vad to absolute paths (see docs/TINYASR.md)",
-        ));
-    };
-    let model = resolve_provider_path(data_dir, model);
-    let vad = resolve_provider_path(data_dir, vad);
+    let model = cfg
+        .providers
+        .stt_tinyasr_model
+        .as_ref()
+        .map(|p| resolve_provider_path(data_dir, p))
+        .unwrap_or_else(|| resolve_provider_path(data_dir, &naad_core::default_speech_model_rel()));
+    let vad = cfg
+        .providers
+        .stt_tinyasr_vad
+        .as_ref()
+        .map(|p| resolve_provider_path(data_dir, p))
+        .unwrap_or_else(|| resolve_provider_path(data_dir, &naad_core::default_vad_rel()));
     let lang = cfg
         .providers
         .stt_tinyasr_lang

@@ -137,6 +137,11 @@ document.getElementById("ask-form").onsubmit = async (e) => {
 
 async function boot() {
   try {
+    const setup = await api("/api/setup/status");
+    if (!setup.onboarding_complete) {
+      window.location.href = "/setup.html";
+      return;
+    }
     await refreshStatus();
     await Promise.all([refreshTimeline(), refreshTasks(), refreshEvents()]);
   } catch (err) {

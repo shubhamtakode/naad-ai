@@ -21,6 +21,27 @@ body {
   color: var(--text);
 }
 
+.setup-wrap {
+  max-width: 42rem;
+  margin: 0 auto;
+  padding: 1.5rem;
+  display: flex;
+  flex-direction: column;
+  gap: 1rem;
+}
+
+.setup-card h2 {
+  margin-top: 0;
+}
+
+.muted.small {
+  font-size: 0.85rem;
+}
+
+p.warn {
+  color: var(--danger);
+}
+
 .top {
   display: flex;
   align-items: center;

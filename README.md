@@ -16,7 +16,11 @@
 
 See [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) for diagrams and roadmap. Contributors: [docs/CONTRIBUTING.md](docs/CONTRIBUTING.md) (optional code-graph / MCP setup for token-efficient agent edits).
 
-## Install (required reading)
+## Download (end users)
+
+Use **[docs/DOWNLOAD.md](docs/DOWNLOAD.md)** for release bundles and the built-in **setup wizard** (speech models + Ollama). No Rust toolchain required.
+
+## Install from source (developers)
 
 Naad expects **local AI models** for production use:
 

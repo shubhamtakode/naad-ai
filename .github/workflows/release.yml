@@ -1,0 +1,70 @@
+name: Release
+
+on:
+  push:
+    tags:
+      - "v*"
+
+permissions:
+  contents: write
+
+jobs:
+  build-linux:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - name: System deps
+        run: sudo apt-get update && sudo apt-get install -y libasound2-dev pkg-config
+      - name: Build release bundle
+        run: |
+          chmod +x packaging/build-release.sh
+          NAAD_VERSION="${GITHUB_REF_NAME#v}" packaging/build-release.sh
+      - name: Upload Linux archive
+        uses: actions/upload-artifact@v4
+        with:
+          name: naad-linux-x64
+          path: dist/naad-*.tar.gz
+
+  build-windows:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - name: Build binaries
+        run: cargo build --release --features tinyasr -p naad-daemon -p naad-cli
+      - name: Stage bundle
+        shell: bash
+        run: |
+          VERSION="${GITHUB_REF_NAME#v}"
+          OUT="dist/naad-${VERSION}"
+          mkdir -p "$OUT/bin" "$OUT/resources/ui"
+          cp target/release/naad-daemon.exe target/release/naad.exe "$OUT/bin/" 2>/dev/null || cp target/release/naad-daemon.exe "$OUT/bin/"
+          cp target/release/naad.exe "$OUT/bin/" || true
+          cp -r ui/dist/* "$OUT/resources/ui/"
+          cp LICENSE README.md "$OUT/" || true
+      - name: Zip Windows bundle
+        shell: bash
+        run: |
+          VERSION="${GITHUB_REF_NAME#v}"
+          cd dist && zip -r "naad-${VERSION}-windows-x64.zip" "naad-${VERSION}"
+      - name: Upload Windows archive
+        uses: actions/upload-artifact@v4
+        with:
+          name: naad-windows-x64
+          path: dist/naad-*.zip
+
+  github-release:
+    needs: [build-linux, build-windows]
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          path: artifacts
+      - name: Create GitHub Release
+        uses: softprops/action-gh-release@v2
+        with:
+          files: |
+            artifacts/naad-linux-x64/*
+            artifacts/naad-windows-x64/*
+          generate_release_notes: true

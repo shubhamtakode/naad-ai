@@ -1,0 +1,51 @@
+<!DOCTYPE html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Setup — Naad</title>
+    <link rel="stylesheet" href="/styles.css" />
+  </head>
+  <body>
+    <header class="top">
+      <div class="brand">
+        <span class="logo" aria-hidden="true">◉</span>
+        <h1>Naad setup</h1>
+      </div>
+    </header>
+    <main class="setup-wrap">
+      <section class="card setup-card">
+        <h2>Welcome</h2>
+        <p class="muted">
+          Naad runs on your computer. Speech and AI stay local — we’ll download speech models and
+          connect to Ollama for task extraction.
+        </p>
+        <p class="muted small" id="data-dir">…</p>
+      </section>
+
+      <section class="card setup-card">
+        <h2>1 — Speech models</h2>
+        <p class="muted">On-device transcription (~40&nbsp;MB download, one time).</p>
+        <p id="speech-status" class="muted">Checking…</p>
+        <button id="btn-speech" type="button">Download speech pack</button>
+      </section>
+
+      <section class="card setup-card">
+        <h2>2 — Ollama (local LLM)</h2>
+        <p class="muted">
+          Install <a href="https://ollama.com/download" target="_blank" rel="noopener">Ollama</a>,
+          then pull the recommended model. You can skip and finish later.
+        </p>
+        <p id="llm-status" class="muted">Checking…</p>
+        <button id="btn-ollama" type="button" class="ghost">Download AI model (ollama pull)</button>
+      </section>
+
+      <section class="card setup-card">
+        <h2>3 — Done</h2>
+        <button id="btn-finish" type="button">Open Naad</button>
+        <p id="setup-error" class="warn" hidden></p>
+      </section>
+    </main>
+    <script src="/setup.js"></script>
+  </body>
+</html>

@@ -249,17 +249,49 @@ pub fn config_path(data_dir: &Path) -> PathBuf {
 
 pub fn load_config(data_dir: &Path) -> anyhow::Result<NaadConfig> {
     let path = config_path(data_dir);
-    if !path.exists() {
-        let cfg = NaadConfig::default();
+    let mut cfg = if !path.exists() {
+        let mut cfg = NaadConfig::default();
+        crate::setup::hydrate_setup_defaults(&mut cfg, data_dir);
         save_config(data_dir, &cfg)?;
-        return Ok(cfg);
-    }
-    let raw = std::fs::read_to_string(&path)?;
-    let mut cfg: NaadConfig = toml::from_str(&raw)?;
+        cfg
+    } else {
+        let raw = std::fs::read_to_string(&path)?;
+        let mut cfg: NaadConfig = toml::from_str(&raw)?;
+        crate::setup::hydrate_setup_defaults(&mut cfg, data_dir);
+        cfg
+    };
     if cfg.general.data_dir.is_none() {
         cfg.general.data_dir = Some(data_dir.to_path_buf());
     }
+    maybe_seed_models_from_resources(data_dir)?;
     Ok(cfg)
+}
+
+/// Copy bundled speech models from install `resources/models` into the user data dir when missing.
+fn maybe_seed_models_from_resources(data_dir: &Path) -> anyhow::Result<()> {
+    let Some(resources) = crate::setup::install_resource_dir() else {
+        return Ok(());
+    };
+    let bundled = resources.join("models");
+    if !bundled.is_dir() {
+        return Ok(());
+    }
+    let dest = crate::setup::models_dir(data_dir);
+    if crate::setup::speech_assets_ready(data_dir) {
+        return Ok(());
+    }
+    std::fs::create_dir_all(&dest)?;
+    for name in [
+        crate::setup::DEFAULT_SPEECH_MODEL_FILE,
+        crate::setup::DEFAULT_VAD_FILE,
+    ] {
+        let from = bundled.join(name);
+        let to = dest.join(name);
+        if from.is_file() && !to.exists() {
+            std::fs::copy(&from, &to)?;
+        }
+    }
+    Ok(())
 }
 
 pub fn save_config(data_dir: &Path, cfg: &NaadConfig) -> anyhow::Result<()> {
