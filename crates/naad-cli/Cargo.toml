@@ -8,6 +8,9 @@ license.workspace = true
 name = "naad"
 path = "src/main.rs"
 
+[features]
+tinyasr = ["naad-pipeline/tinyasr"]
+
 [dependencies]
 anyhow.workspace = true
 clap.workspace = true

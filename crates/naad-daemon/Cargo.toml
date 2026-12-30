@@ -8,6 +8,9 @@ license.workspace = true
 name = "naad-daemon"
 path = "src/main.rs"
 
+[features]
+tinyasr = ["naad-pipeline/tinyasr", "naad-providers/tinyasr"]
+
 [dependencies]
 anyhow.workspace = true
 axum.workspace = true

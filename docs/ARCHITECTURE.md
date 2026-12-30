@@ -54,7 +54,7 @@ Configured in `config.toml` under `[providers]`:
 
 | Key | Default | Opt-in |
 |-----|---------|--------|
-| `stt` | `local_echo` | `whisper_cli` + binary/model paths |
+| `stt` | `local_echo` | `whisper_cli` (external binary) or `tinyasr` (in-process; see [TINYASR.md](TINYASR.md)) |
 | `llm` | `heuristic` | `ollama` + base URL/model |
 | `notifier` | `desktop` | `log` |
 
