@@ -13,6 +13,23 @@ pub const DEFAULT_VAD_FILE: &str = "silero_vad.onnx";
 pub const DEFAULT_STT_LANG: &str = "en";
 pub const DEFAULT_OLLAMA_MODEL: &str = "llama3.2";
 
+/// Ollama model tags: `llama3.2`, `mistral:7b`, etc. Rejects flag-like or shell metacharacters.
+pub fn validate_ollama_model_name(model: &str) -> anyhow::Result<()> {
+    if model.is_empty() || model.len() > 128 {
+        anyhow::bail!("ollama model name must be 1–128 characters");
+    }
+    if model.starts_with('-') {
+        anyhow::bail!("ollama model name must not start with '-'");
+    }
+    let valid = model
+        .chars()
+        .all(|c| c.is_ascii_alphanumeric() || matches!(c, '.' | '-' | '_' | ':'));
+    if !valid {
+        anyhow::bail!("ollama model name contains invalid characters");
+    }
+    Ok(())
+}
+
 pub fn models_dir(data_dir: &Path) -> PathBuf {
     data_dir.join("models")
 }
@@ -77,6 +94,19 @@ pub struct SetupStatus {
     pub data_dir: String,
     pub ollama_base_url: String,
     pub ollama_model: String,
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn ollama_model_validation() {
+        assert!(validate_ollama_model_name("llama3.2").is_ok());
+        assert!(validate_ollama_model_name("mistral:7b").is_ok());
+        assert!(validate_ollama_model_name("--evil").is_err());
+        assert!(validate_ollama_model_name("model;rm").is_err());
+    }
 }
 
 pub fn setup_status(cfg: &NaadConfig, data_dir: &Path) -> SetupStatus {

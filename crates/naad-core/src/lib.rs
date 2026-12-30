@@ -17,7 +17,7 @@ pub use paths::{
 };
 pub use setup::{
     default_speech_model_rel, default_vad_rel, hydrate_setup_defaults, install_resource_dir,
-    models_dir, setup_status, speech_assets_ready, SetupStatus, DEFAULT_OLLAMA_MODEL,
-    DEFAULT_SPEECH_MODEL_GZ, DEFAULT_VAD_MODEL_GZ,
+    models_dir, setup_status, speech_assets_ready, validate_ollama_model_name, SetupStatus,
+    DEFAULT_OLLAMA_MODEL, DEFAULT_SPEECH_MODEL_GZ, DEFAULT_VAD_MODEL_GZ,
 };
 pub use store::Store;
