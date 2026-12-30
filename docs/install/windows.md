@@ -32,7 +32,7 @@ New-Item -ItemType Directory -Force -Path $env:NAAD_DATA_DIR
 From the repo root in **Developer PowerShell** or cmd, after [shared install steps](../INSTALLATION.md):
 
 ```powershell
-cargo build --release
+cargo build --release -p naad-daemon -p naad-cli --features tinyasr
 $env:NAAD_DATA_DIR = "$env:LOCALAPPDATA\naad"
 .\target\release\naad-daemon.exe
 ```

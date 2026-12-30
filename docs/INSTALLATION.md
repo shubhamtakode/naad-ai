@@ -42,13 +42,15 @@ Naad links the [tinyasr](https://github.com/dkaraush/tinyasr) crate in-process. 
 
 ### 2a. Create a models directory
 
-From the repo root (or anywhere you prefer; paths go in `config.toml`):
+Naad resolves **relative** model paths under your data directory (`NAAD_DATA_DIR`), not the repo checkout. Create `models/` there:
 
 ```bash
-mkdir -p models
+export NAAD_DATA_DIR="${NAAD_DATA_DIR:-$HOME/.local/share/naad}"   # Linux
+# Windows (PowerShell): $env:NAAD_DATA_DIR = "$env:LOCALAPPDATA\naad"
+mkdir -p "$NAAD_DATA_DIR/models"
 ```
 
-Use the same layout on Windows (`models\` next to your config or use absolute paths).
+On Windows use `New-Item -ItemType Directory -Force -Path "$env:NAAD_DATA_DIR\models"` (or absolute paths in `config.toml`).
 
 ### 2b. Language model (`.tzf`)
 
@@ -57,24 +59,24 @@ Use the same layout on Windows (`models\` next to your config or use absolute pa
 3. **Gunzip** to a plain `.tzf` (the library does not read `.gz` via `load_file`):
 
    ```bash
-   curl -fsSL -L -o models/en-ru-uk.tzf.gz \
+   curl -fsSL -L -o "$NAAD_DATA_DIR/models/en-ru-uk.tzf.gz" \
      "https://huggingface.co/TelegramMessenger/TinyASR/resolve/main/models/en-ru-uk.tzf.gz"
-   gunzip -f models/en-ru-uk.tzf.gz
+   gunzip -f "$NAAD_DATA_DIR/models/en-ru-uk.tzf.gz"
    ```
 
-   Or download manually, then `gunzip -k en-ru-uk.tzf.gz` and `mv en-ru-uk.tzf models/`.
+   Or download manually, gunzip, and place `en-ru-uk.tzf` in `$NAAD_DATA_DIR/models/`.
 
-   On Windows, use 7-Zip or `wsl gunzip` to produce `models\en-ru-uk.tzf`.
+   On Windows, use 7-Zip or `wsl gunzip` and put the file under `%NAAD_DATA_DIR%\models\`.
 
 ### 2c. Silero VAD (`silero_vad.onnx`)
 
 1. Use **`silero_vad.onnx.gz`** from the same [TinyASR HuggingFace `models/`](https://huggingface.co/TelegramMessenger/TinyASR/tree/main/models) tree (matches what tinyasr ships), or obtain Silero VAD ONNX (v5 or v6) from [snakers4/silero-vad](https://github.com/snakers4/silero-vad).  
-2. Gunzip if needed and place the file at `models/silero_vad.onnx`:
+2. Gunzip if needed and place the file at `$NAAD_DATA_DIR/models/silero_vad.onnx`:
 
    ```bash
-   curl -fsSL -L -o models/silero_vad.onnx.gz \
+   curl -fsSL -L -o "$NAAD_DATA_DIR/models/silero_vad.onnx.gz" \
      "https://huggingface.co/TelegramMessenger/TinyASR/resolve/main/models/silero_vad.onnx.gz"
-   gunzip -f models/silero_vad.onnx.gz
+   gunzip -f "$NAAD_DATA_DIR/models/silero_vad.onnx.gz"
    ```
 
 Details and alternatives: [TINYASR.md](TINYASR.md).
@@ -106,10 +108,10 @@ Naad calls `http://127.0.0.1:11434/api/generate` with `providers.ollama_model` (
 ## Step 4 — Build Naad
 
 ```bash
-cargo build --release --features tinyasr
+cargo build --release -p naad-daemon -p naad-cli --features tinyasr
 ```
 
-The default workspace build omits tinyasr unless you pass `--features tinyasr` (see [TINYASR.md](TINYASR.md)). First build with tinyasr compiles Zipformer/ONNX dependencies; expect a few minutes.
+The workspace `default-members` list is only `naad-cli`, so a plain `cargo build --release` does not build `naad-daemon` or enable tinyasr (see [TINYASR.md](TINYASR.md)). First build with tinyasr compiles Zipformer/ONNX dependencies; expect a few minutes.
 
 Binaries:
 
@@ -123,7 +125,7 @@ Binaries:
 ### 5a. Choose a data directory
 
 ```bash
-export NAAD_DATA_DIR="${NAAD_DATA_DIR:-$HOME/.local/share/naad}"   # Linux
+export NAAD_DATA_DIR="${NAAD_DATA_DIR:-$HOME/.local/share/naad}"   # Linux — same as Step 2a if you already set it
 # Windows (PowerShell): $env:NAAD_DATA_DIR = "$env:LOCALAPPDATA\naad"
 mkdir -p "$NAAD_DATA_DIR"
 ```
@@ -144,8 +146,8 @@ Minimum `[providers]` section:
 ```toml
 [providers]
 stt = "tinyasr"
-stt_tinyasr_model = "/full/path/to/models/en-ru-uk.tzf"
-stt_tinyasr_vad = "/full/path/to/models/silero_vad.onnx"
+stt_tinyasr_model = "models/en-ru-uk.tzf"      # relative to NAAD_DATA_DIR (Step 2)
+stt_tinyasr_vad = "models/silero_vad.onnx"
 stt_tinyasr_lang = "en"
 
 llm = "ollama"
@@ -153,7 +155,7 @@ ollama_base_url = "http://127.0.0.1:11434"
 ollama_model = "llama3.2"
 ```
 
-Use paths relative to the **current working directory** of the daemon only if you always start it from the same folder; absolute paths are safer.
+You can use absolute paths instead; relative paths are always resolved under `NAAD_DATA_DIR`, not the daemon’s working directory.
 
 Show config path anytime:
 

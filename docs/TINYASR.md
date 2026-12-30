@@ -15,10 +15,10 @@ Naad links tinyasr **only when built with the `tinyasr` Cargo feature** and call
 ## Build
 
 ```bash
-cargo build --release --features tinyasr
+cargo build --release -p naad-daemon -p naad-cli --features tinyasr
 ```
 
-The default workspace build omits tinyasr so dev-only `local_echo` users do not compile the Zipformer/ONNX stack.
+The workspace `default-members` is only `naad-cli`; build the daemon and CLI packages explicitly with `--features tinyasr` so production STT is available without compiling tinyasr for every workspace crate.
 
 ## User setup
 

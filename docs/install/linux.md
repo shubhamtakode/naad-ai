@@ -20,13 +20,13 @@ sudo apt install -y build-essential pkg-config libasound2-dev zstd
 ### Fedora / RHEL-like
 
 ```bash
-sudo dnf install -y gcc make alsa-lib-devel
+sudo dnf install -y gcc make alsa-lib-devel zstd
 ```
 
 ### Arch
 
 ```bash
-sudo pacman -S base-devel alsa-lib
+sudo pacman -S base-devel alsa-lib zstd
 ```
 
 ## Audio
@@ -45,7 +45,7 @@ sudo pacman -S base-devel alsa-lib
 From the repo root after [shared steps](../INSTALLATION.md):
 
 ```bash
-cargo build --release --features tinyasr
+cargo build --release -p naad-daemon -p naad-cli --features tinyasr
 export NAAD_DATA_DIR="${NAAD_DATA_DIR:-$HOME/.local/share/naad}"
 ./target/release/naad-daemon
 ```
