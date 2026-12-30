@@ -5,7 +5,8 @@ Thank you for helping build Naad. This document covers local development and **o
 ## Prerequisites
 
 - Rust toolchain (see `rust-toolchain.toml`)
-- Linux: `libasound2-dev` for microphone capture (`cpal`)
+- **Linux:** `libasound2-dev` for microphone capture (`cpal`)
+- **Windows:** MSVC / C++ Build Tools (Visual Studio Build Tools) for native `cpal` dependencies — not ALSA
 - Architecture overview: [ARCHITECTURE.md](ARCHITECTURE.md)
 - Repo map for agents: [../AGENTS.md](../AGENTS.md)
 
@@ -48,21 +49,20 @@ The graph is stored locally in `.code-review-graph/graph.db` (gitignored). Hooks
 
 ### 3. MCP in Cursor (project template)
 
-This repo ships a template at [`.cursor/mcp.json.example`](../.cursor/mcp.json.example). To enable project-local MCP:
+This repo ships a template at [`.cursor/mcp.json.example`](../.cursor/mcp.json.example). The default uses **`uvx`** so you do not need `code-review-graph` on `PATH` (common Windows pitfall with pip `Scripts`).
+
+To enable project-local MCP:
 
 ```bash
 cp .cursor/mcp.json.example .cursor/mcp.json
 ```
 
+Windows (cmd): `copy .cursor\mcp.json.example .cursor\mcp.json`  
+Windows (PowerShell): `Copy-Item .cursor/mcp.json.example .cursor/mcp.json`
+
 Restart Cursor or reload MCP servers. Merge with your existing `mcp.json` if you already use other servers — do not commit secrets.
 
-Alternative server command (uses `uvx` without a global install):
-
-```json
-"args": ["code-review-graph", "serve"]
-```
-
-with `"command": "uvx"`.
+If you installed the CLI globally, you may use `"command": "code-review-graph"` with `"args": ["serve"]` instead of `uvx`.
 
 ### 4. VS Code / Cursor extension (optional UI)
 

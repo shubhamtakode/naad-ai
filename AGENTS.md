@@ -29,7 +29,7 @@ Root: `Cargo.toml` (workspace), `config.example.toml`, `rust-toolchain.toml`.
 | LLM / notifier plugins | `crates/naad-providers/src/llm.rs`, `notifier.rs` |
 | Tasks / events / reminders / Q&A | `crates/naad-extract/src/extract.rs`, `memory.rs`, `summarize.rs` |
 | DB schema / FTS / config | `crates/naad-core/src/store.rs`, `config.rs`, `models.rs` |
-| Web dashboard (static) | `ui/dist/` (built assets; avoid reading unless changing UI) |
+| Web dashboard | `ui/dist/` (`index.html`, `app.js`, `styles.css` — hand-written source served by daemon) |
 
 ## Data & config (runtime, not in repo)
 
@@ -38,7 +38,7 @@ User data dir: `~/.local/share/naad` (Linux) or `%LOCALAPPDATA%/naad` (Windows) 
 ## Token-efficient habits
 
 1. **Code graph first** — If [Code Review Graph](https://github.com/tirth8205/code-review-graph) is enabled, use MCP tools (`query_graph_tool`, `get_impact_radius_tool`, `get_review_context_tool`) before opening many files.
-2. **Crate-scoped grep** — Search within one `crates/naad-*` directory; avoid workspace-wide dumps of `target/` or `ui/dist/`.
+2. **Crate-scoped grep** — Search within one `crates/naad-*` directory; avoid workspace-wide dumps of `target/`.
 3. **Skip generated & heavy paths** — Respect `.cursorignore` and `.code-review-graphignore` (`target/`, `*.wav`, models, graph DB).
 4. **Edit boundaries** — Pipeline changes rarely need full daemon UI reads; STT work stays in `naad-providers` + pipeline segment hook.
 

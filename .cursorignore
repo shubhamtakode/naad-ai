@@ -2,8 +2,7 @@
 target/
 **/*.rs.bk
 
-# Static UI bundle (read only when editing UI)
-ui/dist/
+# UI deps only (dashboard source lives in ui/dist/)
 ui/node_modules/
 
 # Local runtime artifacts (if ever copied into the tree)
