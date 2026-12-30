@@ -14,7 +14,7 @@
 | `naad-audio` | Mic capture, VAD segmentation, WAV storage |
 | `naad-extract` | Heuristic extraction + daily summaries + Ask Naad |
 
-See [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) for diagrams and roadmap.
+See [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) for diagrams and roadmap. Contributors: [docs/CONTRIBUTING.md](docs/CONTRIBUTING.md) (optional code-graph / MCP setup for token-efficient agent edits).
 
 ## Quick start
 

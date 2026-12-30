@@ -1,0 +1,16 @@
+# Build output
+target/**
+
+ui/node_modules/**
+
+# Audio / model weights
+**/*.wav
+**/*.mp3
+**/*.flac
+**/*.tzf
+**/*.onnx
+**/*.bin
+**/*.gguf
+
+# Graph storage (avoid self-indexing)
+.code-review-graph/**
