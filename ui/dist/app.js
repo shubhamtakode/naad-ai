@@ -1,4 +1,7 @@
-let apiToken = document.querySelector('meta[name="naad-api-token"]')?.content || "";
+let apiToken =
+  sessionStorage.getItem("naad_api_token") ||
+  document.querySelector('meta[name="naad-api-token"]')?.content ||
+  "";
 
 async function api(path, options = {}) {
   const headers = { "Content-Type": "application/json", ...(options.headers || {}) };
@@ -32,8 +35,9 @@ function setPill(listening) {
 
 async function refreshStatus() {
   const st = await api("/api/status");
-  if (st.api_token && !apiToken) {
+  if (st.api_token) {
     apiToken = st.api_token;
+    sessionStorage.setItem("naad_api_token", apiToken);
   }
   setPill(st.listening);
   const banner = document.getElementById("offline-banner");
@@ -137,6 +141,20 @@ document.getElementById("ask-form").onsubmit = async (e) => {
 
 async function boot() {
   try {
+    if (!apiToken) {
+      try {
+        const boot = await fetch("/api/setup/bootstrap");
+        if (boot.ok) {
+          const data = await boot.json();
+          if (data.api_token) {
+            apiToken = data.api_token;
+            sessionStorage.setItem("naad_api_token", apiToken);
+          }
+        }
+      } catch {
+        /* onboarding may be complete */
+      }
+    }
     const setup = await api("/api/setup/status");
     if (!setup.onboarding_complete) {
       window.location.href = "/setup.html";

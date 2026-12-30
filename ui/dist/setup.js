@@ -1,4 +1,16 @@
-let apiToken = "";
+let apiToken = sessionStorage.getItem("naad_api_token") || "";
+
+async function ensureToken() {
+  if (apiToken) return;
+  const boot = await fetch("/api/setup/bootstrap");
+  if (boot.ok) {
+    const data = await boot.json();
+    if (data.api_token) {
+      apiToken = data.api_token;
+      sessionStorage.setItem("naad_api_token", apiToken);
+    }
+  }
+}
 
 async function api(path, options = {}) {
   const headers = { "Content-Type": "application/json", ...(options.headers || {}) };
@@ -17,8 +29,7 @@ function setText(id, text) {
 }
 
 async function refresh() {
-  const st = await api("/api/status");
-  if (st.api_token) apiToken = st.api_token;
+  await ensureToken();
   const setup = await api("/api/setup/status");
   setText("data-dir", `Data folder: ${setup.data_dir}`);
   setText(
@@ -75,6 +86,7 @@ document.getElementById("btn-finish").onclick = async () => {
       method: "POST",
       body: JSON.stringify({ skip_ollama: false }),
     });
+    sessionStorage.setItem("naad_api_token", apiToken);
     window.location.href = "/";
   } catch (e) {
     errEl.hidden = false;

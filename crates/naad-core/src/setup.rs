@@ -8,6 +8,14 @@ pub const DEFAULT_SPEECH_MODEL_GZ: &str =
 pub const DEFAULT_VAD_MODEL_GZ: &str =
     "https://huggingface.co/TelegramMessenger/TinyASR/resolve/main/silero_vad.onnx.gz";
 
+/// Maximum compressed download size per speech asset (HF `.gz` pack).
+pub const SPEECH_DOWNLOAD_MAX_GZ_BYTES: u64 = 50 * 1024 * 1024;
+/// Maximum gunzipped model file size.
+pub const SPEECH_DOWNLOAD_MAX_DECOMPRESSED_BYTES: u64 = 120 * 1024 * 1024;
+
+/// Models the setup wizard may request via Ollama pull (not arbitrary registry tags).
+pub const OLLAMA_WIZARD_MODELS: &[&str] = &["llama3.2", "llama3.2:latest"];
+
 pub const DEFAULT_SPEECH_MODEL_FILE: &str = "en-ru-uk.tzf";
 pub const DEFAULT_VAD_FILE: &str = "silero_vad.onnx";
 pub const DEFAULT_STT_LANG: &str = "en";
@@ -87,6 +95,33 @@ pub fn hydrate_setup_defaults(cfg: &mut NaadConfig, data_dir: &Path) {
     cfg.general.data_dir = Some(data_dir.to_path_buf());
 }
 
+pub fn validate_ollama_wizard_model(model: &str) -> anyhow::Result<()> {
+    validate_ollama_model_name(model)?;
+    if OLLAMA_WIZARD_MODELS.contains(&model) {
+        Ok(())
+    } else {
+        anyhow::bail!(
+            "ollama model not enabled in setup wizard; allowed: {}",
+            OLLAMA_WIZARD_MODELS.join(", ")
+        )
+    }
+}
+
+pub fn speech_download_url_allowed(url: &str) -> bool {
+    url.starts_with("https://huggingface.co/")
+}
+
+/// UI static files for release bundles (`resources/ui`) or dev `ui/dist` fallback.
+pub fn resolve_ui_dir(dev_fallback: &Path) -> PathBuf {
+    if let Some(res) = install_resource_dir() {
+        let ui = res.join("ui");
+        if ui.join("index.html").is_file() {
+            return ui;
+        }
+    }
+    dev_fallback.to_path_buf()
+}
+
 #[derive(Debug, Clone, serde::Serialize)]
 pub struct SetupStatus {
     pub onboarding_complete: bool,
@@ -106,6 +141,8 @@ mod tests {
         assert!(validate_ollama_model_name("mistral:7b").is_ok());
         assert!(validate_ollama_model_name("--evil").is_err());
         assert!(validate_ollama_model_name("model;rm").is_err());
+        assert!(validate_ollama_wizard_model("llama3.2").is_ok());
+        assert!(validate_ollama_wizard_model("huge-random-model").is_err());
     }
 }
 

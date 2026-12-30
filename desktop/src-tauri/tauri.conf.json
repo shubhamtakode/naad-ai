@@ -21,7 +21,7 @@
       }
     ],
     "security": {
-      "csp": null
+      "csp": "default-src 'self'; connect-src http://127.0.0.1:9473 http://localhost:9473; img-src 'self' data:; style-src 'self' 'unsafe-inline'"
     }
   },
   "bundle": {
@@ -31,7 +31,7 @@
       "icons/icon.png"
     ],
     "externalBin": [
-      "../../../target/release/naad-daemon"
+      "binaries/naad-daemon"
     ],
     "resources": [
       "../../../ui/dist/*"
@@ -40,7 +40,7 @@
   "plugins": {
     "shell": {
       "sidecar": true,
-      "open": true
+      "open": false
     }
   }
 }

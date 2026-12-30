@@ -17,7 +17,9 @@ pub use paths::{
 };
 pub use setup::{
     default_speech_model_rel, default_vad_rel, hydrate_setup_defaults, install_resource_dir,
-    models_dir, setup_status, speech_assets_ready, validate_ollama_model_name, SetupStatus,
-    DEFAULT_OLLAMA_MODEL, DEFAULT_SPEECH_MODEL_GZ, DEFAULT_VAD_MODEL_GZ,
+    models_dir, resolve_ui_dir, setup_status, speech_assets_ready, speech_download_url_allowed,
+    validate_ollama_model_name, validate_ollama_wizard_model, SetupStatus, DEFAULT_OLLAMA_MODEL,
+    DEFAULT_SPEECH_MODEL_GZ, DEFAULT_VAD_MODEL_GZ, OLLAMA_WIZARD_MODELS,
+    SPEECH_DOWNLOAD_MAX_DECOMPRESSED_BYTES, SPEECH_DOWNLOAD_MAX_GZ_BYTES,
 };
 pub use store::Store;

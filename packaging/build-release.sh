@@ -16,6 +16,30 @@ cp target/release/naad-daemon target/release/naad "$OUT/bin/"
 cp -r ui/dist/* "$OUT/resources/ui/"
 cp LICENSE README.md "$OUT/" 2>/dev/null || true
 
+cat >"$OUT/bin/naad-launch" <<'LAUNCH'
+#!/usr/bin/env bash
+set -euo pipefail
+DIR="$(cd "$(dirname "$0")" && pwd)"
+export NAAD_RESOURCE_DIR="$(cd "$DIR/../resources" && pwd)"
+PID_FILE="${NAAD_DATA_DIR:-$HOME/.local/share/naad}/daemon.pid"
+mkdir -p "$(dirname "$PID_FILE")"
+if [[ -f "$PID_FILE" ]] && kill -0 "$(cat "$PID_FILE")" 2>/dev/null; then
+  :
+else
+  "$DIR/naad-daemon" >>"${NAAD_DATA_DIR:-$HOME/.local/share/naad}/daemon.log" 2>&1 &
+  echo $! >"$PID_FILE"
+fi
+for _ in $(seq 1 40); do
+  if curl -sf http://127.0.0.1:9473/api/health >/dev/null; then
+    exec "$DIR/naad" ui
+  fi
+  sleep 0.25
+done
+echo "naad-daemon did not become healthy on http://127.0.0.1:9473" >&2
+exit 1
+LAUNCH
+chmod +x "$OUT/bin/naad-launch"
+
 cat >"$OUT/install.sh" <<'EOF'
 #!/usr/bin/env bash
 set -euo pipefail
@@ -31,14 +55,13 @@ cat >"$DESKTOP_DIR/naad.desktop" <<DESK
 Type=Application
 Name=Naad
 Comment=Local-first ambient assistant
-Exec=env NAAD_RESOURCE_DIR=$PREFIX/resources $PREFIX/bin/naad ui
+Exec="$PREFIX/bin/naad-launch"
 Icon=audio-input-microphone
 Terminal=false
 Categories=Utility;
 DESK
 echo "Installed to $PREFIX"
-echo "Run: NAAD_RESOURCE_DIR=$PREFIX/resources $PREFIX/bin/naad-daemon &"
-echo "Then: $PREFIX/bin/naad ui"
+echo "Launch: $PREFIX/bin/naad-launch"
 EOF
 chmod +x "$OUT/install.sh"
 

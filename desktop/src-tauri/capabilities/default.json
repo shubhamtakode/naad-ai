@@ -3,5 +3,10 @@
   "identifier": "default",
   "description": "Naad desktop shell",
   "windows": ["main"],
-  "permissions": ["shell:allow-spawn", "shell:allow-open"]
+  "permissions": [
+    {
+      "identifier": "shell:allow-spawn",
+      "allow": [{ "name": "binaries/naad-daemon", "sidecar": true }]
+    }
+  ]
 }

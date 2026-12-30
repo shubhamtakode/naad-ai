@@ -30,7 +30,8 @@ pub fn router(runtime: NaadRuntime, api_token: String) -> Router {
         runtime: Arc::new(runtime),
         api_token: Arc::new(api_token),
     };
-    let ui_dir = std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../ui/dist");
+    let dev_ui = std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../ui/dist");
+    let ui_dir = naad_core::resolve_ui_dir(&dev_ui);
     Router::new()
         .route("/api/health", get(health))
         .route("/api/status", get(status))
@@ -49,6 +50,7 @@ pub fn router(runtime: NaadRuntime, api_token: String) -> Router {
         .route("/api/privacy/delete-recent", post(delete_recent))
         .route("/api/export", post(export_data))
         .route("/api/setup/status", get(crate::setup::get_setup_status))
+        .route("/api/setup/bootstrap", get(crate::setup::setup_bootstrap))
         .route(
             "/api/setup/download-speech",
             post(crate::setup::download_speech_models),
@@ -83,14 +85,14 @@ async fn health() -> impl IntoResponse {
     Json(serde_json::json!({"ok": true, "service": "naad"}))
 }
 
-async fn status(State(st): State<AppState>) -> impl IntoResponse {
+async fn status(State(st): State<AppState>, headers: HeaderMap) -> impl IntoResponse {
     let listening = *st.runtime.listening.read().await;
     let degraded_mode = *st.runtime.degraded_mode.read().await;
     let providers = st.runtime.providers.read().await;
     let cfg = st.runtime.config.read().await.clone();
     let agents_api = cfg.api.enable_local_agents_api;
     let health = providers.assess_health(&cfg).await;
-    Json(serde_json::json!({
+    let mut body = serde_json::json!({
         "listening": listening,
         "offline_local_mode": providers.offline_local_mode,
         "degraded_mode": degraded_mode,
@@ -99,9 +101,12 @@ async fn status(State(st): State<AppState>) -> impl IntoResponse {
         "stt": providers.stt.id(),
         "llm": providers.llm.id(),
         "warnings": health.warnings,
-        "api_token": st.api_token.as_str(),
         "enable_local_agents_api": agents_api,
-    }))
+    });
+    if token_matches(st.api_token.as_str(), &headers) {
+        body["api_token"] = serde_json::json!(st.api_token.as_str());
+    }
+    Json(body)
 }
 
 async fn listen_start(
@@ -332,7 +337,7 @@ impl IntoResponse for ListenStartError {
 pub struct AppError(pub anyhow::Error, pub StatusCode);
 
 impl AppError {
-    fn unauthorized() -> Self {
+    pub(crate) fn unauthorized() -> Self {
         Self(
             anyhow::anyhow!("missing or invalid X-Naad-Token"),
             StatusCode::UNAUTHORIZED,
