@@ -1,5 +1,7 @@
 # Installing Naad
 
+> **Installing for daily use?** Prefer [DOWNLOAD.md](DOWNLOAD.md) (release bundle + setup wizard). This guide is for **building from source**.
+
 Naad is a **local-first** ambient assistant. For the intended product experience you need **two local AI components**:
 
 1. **Speech-to-text (tinyasr)** — on-device transcription  

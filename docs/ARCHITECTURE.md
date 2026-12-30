@@ -75,9 +75,17 @@ External calendar sync is reserved (`external_calendar`) for a later CalDAV/Goog
 - No telemetry flag defaults to `false`.
 - Same-origin dashboard UI is served without CORS; there is no permissive cross-origin API.
 
+## Packaging
+
+- **Release bundles** (`packaging/build-release.sh`) ship `naad-daemon`, CLI, and UI under `resources/`.
+- **First-run wizard** at `/setup.html` downloads speech models and guides Ollama setup (`/api/setup/*`).
+- **`desktop/`** Tauri shell starts the daemon sidecar and exposes a system tray.
+
+See [DOWNLOAD.md](DOWNLOAD.md) and [RELEASE.md](RELEASE.md).
+
 ## Roadmap (not in v0.1)
 
-- Tauri tray shell with identical API client
+- Signed installers (msi/deb) from CI
 - Speaker diarization + true dual-stream loopback auto-selection
 - CalDAV / Google Calendar two-way sync
 - Scheduled morning/evening jobs inside the daemon

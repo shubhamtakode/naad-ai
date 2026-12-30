@@ -3,16 +3,16 @@ use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use naad_audio::{CaptureController, CaptureEvent, DualCaptureOptions};
-use naad_core::{
-    load_config, save_config, ListeningState, NaadConfig, SegmentKind, Store,
-};
+use naad_core::{load_config, save_config, ListeningState, NaadConfig, SegmentKind, Store};
 use naad_extract::summarize::{gather_and_insert_summary, gather_draft};
 use naad_providers::ProviderRegistry;
 use tokio::sync::RwLock;
 use tracing::{error, info};
 use uuid::Uuid;
 
-use crate::segment_processor::{commit_prepared_segment, prepare_and_extract, process_segment_parts, SegmentJob};
+use crate::segment_processor::{
+    commit_prepared_segment, prepare_and_extract, process_segment_parts, SegmentJob,
+};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum CaptureStartAction {
@@ -116,10 +116,9 @@ impl NaadRuntime {
             let providers = self.providers.read().await;
             let cfg = self.config.read().await;
             if cfg.providers.stt != "local_echo" && !providers.stt.ready() {
-                let message = providers
-                    .stt
-                    .not_ready_message()
-                    .unwrap_or_else(|| format!("STT provider \"{}\" is not ready", providers.stt.id()));
+                let message = providers.stt.not_ready_message().unwrap_or_else(|| {
+                    format!("STT provider \"{}\" is not ready", providers.stt.id())
+                });
                 return Err(anyhow::Error::new(SttNotReady { message }));
             }
         }
@@ -303,14 +302,11 @@ impl NaadRuntime {
         let preview = summary.content_md.chars().take(160).collect::<String>();
         let providers = self.providers.read().await;
         providers.notifier.notify(title, &preview).await?;
-        let path = self
-            .data_dir
-            .join("summaries")
-            .join(format!(
-                "{}-{}.md",
-                summary.day,
-                title.replace(' ', "_").to_lowercase()
-            ));
+        let path = self.data_dir.join("summaries").join(format!(
+            "{}-{}.md",
+            summary.day,
+            title.replace(' ', "_").to_lowercase()
+        ));
         std::fs::write(path, &summary.content_md)?;
         Ok(())
     }

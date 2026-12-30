@@ -1,5 +1,6 @@
 mod api;
 mod auth;
+mod setup;
 
 use std::net::SocketAddr;
 use std::path::PathBuf;
@@ -27,16 +28,10 @@ async fn main() -> anyhow::Result<()> {
         let store = runtime.store.lock().unwrap();
         load_or_create_api_token(&runtime.data_dir, &store)?
     };
-    let bind: SocketAddr = runtime
-        .config
-        .read()
-        .await
-        .api
-        .bind_addr
-        .parse()?;
+    let bind: SocketAddr = runtime.config.read().await.api.bind_addr.parse()?;
 
     let app = api::router(runtime, api_token);
-  tracing::info!(%bind, "naad daemon listening");
+    tracing::info!(%bind, "naad daemon listening");
     let listener = tokio::net::TcpListener::bind(bind).await?;
     axum::serve(listener, app).await?;
     Ok(())

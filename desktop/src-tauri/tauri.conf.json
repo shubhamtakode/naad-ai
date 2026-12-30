@@ -1,0 +1,46 @@
+{
+  "$schema": "https://schema.tauri.app/config/2",
+  "productName": "Naad",
+  "version": "0.1.0",
+  "identifier": "com.naad.assistant",
+  "build": {
+    "beforeDevCommand": "",
+    "devUrl": "http://127.0.0.1:9473",
+    "beforeBuildCommand": "",
+    "frontendDist": "../../ui/dist"
+  },
+  "app": {
+    "windows": [
+      {
+        "label": "main",
+        "title": "Naad",
+        "url": "http://127.0.0.1:9473/setup.html",
+        "width": 960,
+        "height": 720,
+        "visible": false
+      }
+    ],
+    "security": {
+      "csp": "default-src 'self'; connect-src http://127.0.0.1:9473 http://localhost:9473; img-src 'self' data:; style-src 'self' 'unsafe-inline'"
+    }
+  },
+  "bundle": {
+    "active": true,
+    "targets": "all",
+    "icon": [
+      "icons/icon.png"
+    ],
+    "externalBin": [
+      "binaries/naad-daemon"
+    ],
+    "resources": [
+      "../../../ui/dist/*"
+    ]
+  },
+  "plugins": {
+    "shell": {
+      "sidecar": true,
+      "open": false
+    }
+  }
+}

@@ -113,11 +113,9 @@ impl Store {
 
     pub fn get_state(&self, key: &str) -> anyhow::Result<Option<String>> {
         self.conn
-            .query_row(
-                "SELECT value FROM app_state WHERE key = ?1",
-                [key],
-                |r| r.get(0),
-            )
+            .query_row("SELECT value FROM app_state WHERE key = ?1", [key], |r| {
+                r.get(0)
+            })
             .optional()
             .map_err(Into::into)
     }
@@ -169,9 +167,11 @@ impl Store {
                         started_at: DateTime::parse_from_rfc3339(&row.get::<_, String>(1)?)
                             .unwrap()
                             .with_timezone(&Utc),
-                        ended_at: row
-                            .get::<_, Option<String>>(2)?
-                            .map(|s| DateTime::parse_from_rfc3339(&s).unwrap().with_timezone(&Utc)),
+                        ended_at: row.get::<_, Option<String>>(2)?.map(|s| {
+                            DateTime::parse_from_rfc3339(&s)
+                                .unwrap()
+                                .with_timezone(&Utc)
+                        }),
                         title: row.get(3)?,
                     })
                 },
@@ -241,7 +241,7 @@ impl Store {
             Ok(TranscriptSegment {
                 id: Uuid::parse_str(&row.get::<_, String>(0)?).unwrap(),
                 audio_segment_id: Uuid::parse_str(&row.get::<_, String>(1)?).unwrap(),
-                source: AudioSource::from_str(&row.get::<_, String>(2)?).unwrap(),
+                source: row.get::<_, String>(2)?.parse().unwrap_or(AudioSource::Me),
                 text: row.get(3)?,
                 started_at: DateTime::parse_from_rfc3339(&row.get::<_, String>(4)?)
                     .unwrap()
@@ -261,7 +261,7 @@ impl Store {
             Ok(TranscriptSegment {
                 id: Uuid::parse_str(&row.get::<_, String>(0)?).unwrap(),
                 audio_segment_id: Uuid::parse_str(&row.get::<_, String>(1)?).unwrap(),
-                source: AudioSource::from_str(&row.get::<_, String>(2)?).unwrap(),
+                source: row.get::<_, String>(2)?.parse().unwrap_or(AudioSource::Me),
                 text: row.get(3)?,
                 started_at: DateTime::parse_from_rfc3339(&row.get::<_, String>(4)?)
                     .unwrap()
@@ -290,7 +290,7 @@ impl Store {
             Ok(MemoryHit {
                 transcript_id: Uuid::parse_str(&row.get::<_, String>(0)?).unwrap(),
                 audio_segment_id: Uuid::parse_str(&row.get::<_, String>(1)?).unwrap(),
-                source: AudioSource::from_str(&row.get::<_, String>(2)?).unwrap(),
+                source: row.get::<_, String>(2)?.parse().unwrap_or(AudioSource::Me),
                 occurred_at: DateTime::parse_from_rfc3339(&row.get::<_, String>(3)?)
                     .unwrap()
                     .with_timezone(&Utc),
@@ -330,7 +330,7 @@ impl Store {
             "SELECT id, title, owner, due_at, status, source_transcript_id, created_at, updated_at FROM tasks WHERE status != 'completed' ORDER BY created_at DESC"
         };
         let mut stmt = self.conn.prepare(sql)?;
-        let rows = stmt.query_map([], |row| parse_task_row(row))?;
+        let rows = stmt.query_map([], parse_task_row)?;
         Ok(rows.filter_map(Result::ok).collect())
     }
 
@@ -367,7 +367,11 @@ impl Store {
         Ok(())
     }
 
-    pub fn list_events(&self, from: DateTime<Utc>, to: DateTime<Utc>) -> anyhow::Result<Vec<CalendarEvent>> {
+    pub fn list_events(
+        &self,
+        from: DateTime<Utc>,
+        to: DateTime<Utc>,
+    ) -> anyhow::Result<Vec<CalendarEvent>> {
         let mut stmt = self.conn.prepare(
             "SELECT id, title, starts_at, ends_at, location, source_transcript_id, created_at
              FROM calendar_events WHERE starts_at >= ?1 AND starts_at <= ?2 ORDER BY starts_at ASC",
@@ -379,9 +383,11 @@ impl Store {
                 starts_at: DateTime::parse_from_rfc3339(&row.get::<_, String>(2)?)
                     .unwrap()
                     .with_timezone(&Utc),
-                ends_at: row
-                    .get::<_, Option<String>>(3)?
-                    .map(|s| DateTime::parse_from_rfc3339(&s).unwrap().with_timezone(&Utc)),
+                ends_at: row.get::<_, Option<String>>(3)?.map(|s| {
+                    DateTime::parse_from_rfc3339(&s)
+                        .unwrap()
+                        .with_timezone(&Utc)
+                }),
                 location: row.get(4)?,
                 source_transcript_id: row
                     .get::<_, Option<String>>(5)?
@@ -415,7 +421,7 @@ impl Store {
             "SELECT id, message, fire_at, fired, source_transcript_id, created_at
              FROM reminders WHERE fired = 0 AND fire_at <= ?1 ORDER BY fire_at ASC",
         )?;
-        let rows = stmt.query_map([now.to_rfc3339()], |row| parse_reminder_row(row))?;
+        let rows = stmt.query_map([now.to_rfc3339()], parse_reminder_row)?;
         Ok(rows.filter_map(Result::ok).collect())
     }
 
@@ -457,7 +463,7 @@ impl Store {
                 "SELECT id, day, kind, content_md, generated_at FROM daily_summaries
                  WHERE kind = ?1 ORDER BY generated_at DESC LIMIT 1",
                 [kind_s],
-                |row| parse_summary_row(row),
+                parse_summary_row,
             )
             .optional()
             .map_err(Into::into)
@@ -469,9 +475,8 @@ impl Store {
         let mut segment_ids: Vec<String> = Vec::new();
         let mut wav_paths: Vec<String> = Vec::new();
         {
-            let mut stmt = tx.prepare(
-                "SELECT id, wav_path FROM audio_segments WHERE started_at >= ?1",
-            )?;
+            let mut stmt =
+                tx.prepare("SELECT id, wav_path FROM audio_segments WHERE started_at >= ?1")?;
             let rows = stmt.query_map([&cutoff], |r| {
                 Ok((r.get::<_, String>(0)?, r.get::<_, String>(1)?))
             })?;
@@ -555,9 +560,11 @@ fn parse_task_row(row: &rusqlite::Row) -> rusqlite::Result<TaskItem> {
         id: Uuid::parse_str(&row.get::<_, String>(0)?).unwrap(),
         title: row.get(1)?,
         owner: row.get(2)?,
-        due_at: row
-            .get::<_, Option<String>>(3)?
-            .map(|s| DateTime::parse_from_rfc3339(&s).unwrap().with_timezone(&Utc)),
+        due_at: row.get::<_, Option<String>>(3)?.map(|s| {
+            DateTime::parse_from_rfc3339(&s)
+                .unwrap()
+                .with_timezone(&Utc)
+        }),
         status: match row.get::<_, String>(4)?.as_str() {
             "completed" => TaskStatus::Completed,
             "snoozed" => TaskStatus::Snoozed,

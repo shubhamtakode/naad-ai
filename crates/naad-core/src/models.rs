@@ -16,12 +16,16 @@ impl AudioSource {
             AudioSource::Meeting => "meeting",
         }
     }
+}
 
-    pub fn from_str(s: &str) -> Option<Self> {
+impl std::str::FromStr for AudioSource {
+    type Err = ();
+
+    fn from_str(s: &str) -> Result<Self, Self::Err> {
         match s {
-            "me" => Some(AudioSource::Me),
-            "meeting" => Some(AudioSource::Meeting),
-            _ => None,
+            "me" => Ok(AudioSource::Me),
+            "meeting" => Ok(AudioSource::Meeting),
+            _ => Err(()),
         }
     }
 }

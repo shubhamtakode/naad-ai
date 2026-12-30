@@ -65,7 +65,11 @@ pub fn gather_draft(
     let tasks = store.list_tasks(false)?;
     let events = store.list_events(start, end)?;
     let markdown = render_markdown(&day, kind, &transcripts, &tasks, &events);
-    Ok(SummaryDraft { day, kind, markdown })
+    Ok(SummaryDraft {
+        day,
+        kind,
+        markdown,
+    })
 }
 
 /// Sync path for callers that already hold provider + store locks separately.

@@ -24,9 +24,8 @@ pub struct ProviderRegistry {
 impl ProviderRegistry {
     pub fn from_config(cfg: &NaadConfig, data_dir: &Path) -> Self {
         let stt = build_stt(cfg, data_dir);
-        let offline_local_mode = !stt.ready()
-            || cfg.providers.llm != "ollama"
-            || cfg.providers.stt == "local_echo";
+        let offline_local_mode =
+            !stt.ready() || cfg.providers.llm != "ollama" || cfg.providers.stt == "local_echo";
         Self {
             stt,
             llm: build_llm(cfg),
@@ -36,9 +35,8 @@ impl ProviderRegistry {
     }
 
     pub async fn refresh_offline_flag(&mut self, cfg: &NaadConfig) {
-        self.offline_local_mode = !self.stt.ready()
-            || cfg.providers.llm != "ollama"
-            || cfg.providers.stt == "local_echo";
+        self.offline_local_mode =
+            !self.stt.ready() || cfg.providers.llm != "ollama" || cfg.providers.stt == "local_echo";
     }
 
     pub async fn assess_health(&self, cfg: &NaadConfig) -> ProviderHealth {
@@ -65,8 +63,7 @@ impl ProviderRegistry {
             );
         } else if cfg.providers.llm == "heuristic" {
             warnings.push(
-                "providers.llm = heuristic — task/event extraction uses regex fallback only"
-                    .into(),
+                "providers.llm = heuristic — task/event extraction uses regex fallback only".into(),
             );
         }
 

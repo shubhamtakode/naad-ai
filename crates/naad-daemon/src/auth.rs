@@ -17,3 +17,14 @@ pub fn token_matches(expected: &str, headers: &HeaderMap) -> bool {
     }
     false
 }
+
+/// True when the HTTP Host is a loopback address (mitigates DNS rebinding against setup bootstrap).
+pub fn is_loopback_host(headers: &HeaderMap) -> bool {
+    let Some(host) = headers.get(header::HOST).and_then(|v| v.to_str().ok()) else {
+        return false;
+    };
+    let host_lower = host.to_ascii_lowercase();
+    host_lower.starts_with("127.0.0.1:")
+        || host_lower.starts_with("localhost:")
+        || host_lower.starts_with("[::1]:")
+}
