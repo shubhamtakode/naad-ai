@@ -1,5 +1,7 @@
 # Download Naad (installers)
 
+Product overview: **[naad-ai on GitHub Pages](https://shubhamtakode.github.io/naad-ai/)**
+
 Naad is **local-first**: after install, a short **setup wizard** downloads speech models and helps you connect **Ollama**. No cloud account is required.
 
 ## Official releases

@@ -1,0 +1,192 @@
+<!DOCTYPE html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Naad — local-first voice assistant</title>
+    <meta
+      name="description"
+      content="Naad captures voice on your machine, transcribes with on-device models, and extracts tasks with a local LLM. Windows and Linux."
+    />
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link
+      href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans:wght@400;500;600;700&family=IBM+Plex+Mono:wght@400;500&display=swap"
+      rel="stylesheet"
+    />
+    <link rel="stylesheet" href="css/site.css" />
+    <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='8' fill='%231a222c'/%3E%3Cpath d='M8 20c4-8 12-8 16 0' stroke='%235ec4a8' stroke-width='2.5' fill='none' stroke-linecap='round'/%3E%3Ccircle cx='16' cy='12' r='3' fill='%235ec4a8'/%3E%3C/svg%3E" />
+  </head>
+  <body>
+    <header class="site-header">
+      <div class="wrap header-inner">
+        <a class="logo" href="./">Naad</a>
+        <nav aria-label="Primary">
+          <a href="#features">Features</a>
+          <a href="#how">How it works</a>
+          <a href="#download">Download</a>
+          <a href="#privacy">Privacy</a>
+          <a
+            class="nav-github"
+            href="https://github.com/shubhamtakode/naad-ai"
+            rel="noopener"
+            >GitHub</a
+          >
+        </nav>
+      </div>
+    </header>
+
+    <main>
+      <section class="hero">
+        <div class="wrap hero-grid">
+          <div>
+            <p class="eyebrow">Local-first · Windows & Linux</p>
+            <h1>Your ambient second brain, on your hardware</h1>
+            <p class="lead">
+              Naad listens when you choose, transcribes speech with on-device
+              models, and uses a local LLM to pull out tasks, calendar hints,
+              and daily summaries—without sending your audio to the cloud.
+            </p>
+            <div class="hero-actions">
+              <a class="btn primary" href="#download">Get Naad</a>
+              <a
+                class="btn ghost"
+                href="https://github.com/shubhamtakode/naad-ai/blob/main/docs/INSTALLATION.md"
+                >Build from source</a
+              >
+            </div>
+          </div>
+          <div class="hero-card" aria-hidden="true">
+            <div class="mock-preview">
+              <div class="mock-title">Today</div>
+              <ul class="mock-list">
+                <li><span class="dot"></span> Follow up on Q3 budget</li>
+                <li><span class="dot"></span> Dentist Tue 3pm</li>
+                <li><span class="dot warn"></span> Ship installer PR</li>
+              </ul>
+              <p class="mock-ask">“What did we decide about the launch date?”</p>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <section id="features" class="section">
+        <div class="wrap">
+          <h2>Built for privacy and focus</h2>
+          <div class="cards">
+            <article class="card">
+              <h3>On-device speech</h3>
+              <p>
+                TinyASR + Silero VAD run locally. Download models once in the
+                setup wizard—no API keys for transcription.
+              </p>
+            </article>
+            <article class="card">
+              <h3>Local LLM via Ollama</h3>
+              <p>
+                Structured extraction and “Ask Naad” use Ollama on
+                <code>127.0.0.1</code>. You pick the model; defaults to
+                <code>llama3.2</code>.
+              </p>
+            </article>
+            <article class="card">
+              <h3>Memory you own</h3>
+              <p>
+                SQLite + full-text search under your data directory. Export
+                human-readable timelines when you want a backup.
+              </p>
+            </article>
+            <article class="card">
+              <h3>CLI + dashboard</h3>
+              <p>
+                <code>naad listen</code>, summaries, and export from the
+                terminal—or use the web UI served on localhost.
+              </p>
+            </article>
+          </div>
+        </div>
+      </section>
+
+      <section id="how" class="section muted-bg">
+        <div class="wrap narrow">
+          <h2>How it works</h2>
+          <ol class="steps">
+            <li>
+              <strong>Install</strong> from a release bundle or build from
+              source with Rust.
+            </li>
+            <li>
+              <strong>First-run wizard</strong> downloads speech models (~40&nbsp;MB)
+              and optionally pulls an Ollama model.
+            </li>
+            <li>
+              <strong>Capture</strong> microphone audio; VAD splits segments for
+              transcription.
+            </li>
+            <li>
+              <strong>Extract & summarize</strong> tasks and events, then query
+              your timeline in natural language.
+            </li>
+          </ol>
+        </div>
+      </section>
+
+      <section id="download" class="section">
+        <div class="wrap narrow">
+          <h2>Download</h2>
+          <p>
+            Official builds are published on GitHub Releases when maintainers tag
+            <code>v*</code> on <code>main</code>.
+          </p>
+          <a
+            class="btn primary large"
+            href="https://github.com/shubhamtakode/naad-ai/releases/latest"
+            >Open GitHub Releases</a
+          >
+          <div class="download-notes">
+            <h3>Linux</h3>
+            <pre><code>tar -xzf naad-*-linux-x64.tar.gz
+cd naad-*/
+./install.sh</code></pre>
+            <h3>Windows</h3>
+            <p>
+              Extract the zip, run <code>naad-daemon.exe</code>, then
+              <code>naad.exe ui</code> for the setup wizard.
+            </p>
+            <p class="fine">
+              Full steps:
+              <a href="https://github.com/shubhamtakode/naad-ai/blob/main/docs/DOWNLOAD.md"
+                >docs/DOWNLOAD.md</a
+              >
+            </p>
+          </div>
+        </div>
+      </section>
+
+      <section id="privacy" class="section muted-bg">
+        <div class="wrap narrow">
+          <h2>Privacy by default</h2>
+          <ul class="check-list">
+            <li>API binds to loopback (<code>127.0.0.1:9473</code>)</li>
+            <li>No telemetry unless you turn it on</li>
+            <li>Models and data stay in your user profile</li>
+            <li>Mutating API routes require a local API token</li>
+          </ul>
+        </div>
+      </section>
+    </main>
+
+    <footer class="site-footer">
+      <div class="wrap footer-inner">
+        <p>
+          <a href="https://github.com/shubhamtakode/naad-ai">Source</a>
+          · Apache-2.0
+        </p>
+        <p class="fine">
+          Naad is experimental personal-assistant software—not medical or legal
+          advice.
+        </p>
+      </div>
+    </footer>
+  </body>
+</html>
