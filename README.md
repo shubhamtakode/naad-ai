@@ -54,6 +54,7 @@ Edit `config.toml` in your data directory (see `naad config show` for path).
 ## Privacy
 
 - API binds to **127.0.0.1:9473** by default.
+- On first daemon start, Naad writes a random **API token** to `{data_dir}/api_token`. Mutating API routes require `X-Naad-Token` or `Authorization: Bearer <token>`. The dashboard reads the token from `GET /api/status` (loopback only). Sensitive read routes (timeline, config, tasks, …) also require the token unless `enable_local_agents_api = true` in config.
 - **No telemetry** unless explicitly enabled.
 - Delete recent audio via dashboard API or `POST /api/privacy/delete-recent`.
 

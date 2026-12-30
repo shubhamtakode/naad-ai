@@ -1,3 +1,4 @@
+use std::net::SocketAddr;
 use std::path::{Path, PathBuf};
 
 use serde::{Deserialize, Serialize};
@@ -254,4 +255,65 @@ pub fn resolve_data_dir(cfg: &NaadConfig) -> anyhow::Result<PathBuf> {
         return Ok(dir.clone());
     }
     default_data_dir()
+}
+
+/// Reject unsafe API bind addresses and executable paths before applying config.
+pub fn validate_config(cfg: &NaadConfig) -> anyhow::Result<()> {
+    let addr: SocketAddr = cfg
+        .api
+        .bind_addr
+        .parse()
+        .map_err(|e| anyhow::anyhow!("invalid bind_addr: {e}"))?;
+    if !is_loopback(&addr) {
+        anyhow::bail!("bind_addr must be loopback (127.0.0.1 or ::1)");
+    }
+    if let Some(path) = &cfg.providers.stt_whisper_cli {
+        validate_whisper_executable(path)?;
+    }
+    if let Some(path) = &cfg.providers.stt_whisper_model {
+        if !path.exists() {
+            anyhow::bail!("whisper model path does not exist: {}", path.display());
+        }
+    }
+    Ok(())
+}
+
+fn is_loopback(addr: &SocketAddr) -> bool {
+    match addr.ip() {
+        std::net::IpAddr::V4(v4) => v4.is_loopback(),
+        std::net::IpAddr::V6(v6) => v6.is_loopback(),
+    }
+}
+
+const WHISPER_CLI_BASENAMES: &[&str] = &[
+    "whisper",
+    "whisper-cli",
+    "whisper.cpp",
+    "main",
+    "whisper.exe",
+    "main.exe",
+    "whisper-cli.exe",
+];
+
+fn validate_whisper_executable(path: &Path) -> anyhow::Result<()> {
+    let meta = std::fs::metadata(path)
+        .map_err(|e| anyhow::anyhow!("whisper cli path {}: {e}", path.display()))?;
+    if !meta.is_file() {
+        anyhow::bail!("whisper cli path must be a regular file: {}", path.display());
+    }
+    let file_name = path
+        .file_name()
+        .and_then(|n| n.to_str())
+        .unwrap_or_default()
+        .to_ascii_lowercase();
+    let allowed = WHISPER_CLI_BASENAMES
+        .iter()
+        .any(|base| file_name == *base || file_name.contains("whisper"));
+    if !allowed {
+        anyhow::bail!(
+            "whisper cli basename {:?} is not in the allowlist; use whisper.cpp main or whisper-cli",
+            path.file_name()
+        );
+    }
+    Ok(())
 }

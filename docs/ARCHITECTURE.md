@@ -67,9 +67,11 @@ External calendar sync is reserved (`external_calendar`) for a later CalDAV/Goog
 
 ## Security
 
-- API binds to loopback by default (`127.0.0.1:9473`).
+- API binds to loopback by default (`127.0.0.1:9473`); config updates reject non-loopback bind addresses.
+- A random localhost API token is stored in `{data_dir}/api_token`; mutating routes require `X-Naad-Token` or `Authorization: Bearer`.
+- Sensitive read routes (timeline, config, tasks, events, summaries) require the token unless `enable_local_agents_api` is enabled.
 - No telemetry flag defaults to `false`.
-- `enable_local_agents_api` gates future machine-local agent read access.
+- Same-origin dashboard UI is served without CORS; there is no permissive cross-origin API.
 
 ## Roadmap (not in v0.1)
 

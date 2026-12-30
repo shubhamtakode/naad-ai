@@ -98,6 +98,18 @@ impl CaptureController {
     }
 }
 
+impl Drop for CaptureController {
+    fn drop(&mut self) {
+        self.stop.store(true, Ordering::SeqCst);
+        if let Some(h) = self.mic_thread.take() {
+            let _ = h.join();
+        }
+        if let Some(h) = self.system_thread.take() {
+            let _ = h.join();
+        }
+    }
+}
+
 fn spawn_mic_thread(
     opts: &DualCaptureOptions,
     tx: std::sync::mpsc::Sender<CaptureEvent>,

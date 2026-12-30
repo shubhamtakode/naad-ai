@@ -2,8 +2,7 @@ use std::path::PathBuf;
 use std::process::Stdio;
 
 use clap::{Parser, Subcommand};
-use naad_core::{default_data_dir, load_config, ListeningState};
-use naad_extract::ask_naad;
+use naad_core::{default_data_dir, load_config, read_api_token, NaadConfig};
 use naad_pipeline::NaadRuntime;
 
 #[derive(Parser)]
@@ -64,6 +63,76 @@ fn resolve_data_dir(cli: &Cli) -> anyhow::Result<PathBuf> {
     default_data_dir()
 }
 
+struct DaemonClient {
+    base: String,
+    token: String,
+    http: reqwest::Client,
+}
+
+impl DaemonClient {
+    async fn connect(data_dir: &PathBuf, cfg: &NaadConfig) -> anyhow::Result<Self> {
+        let base = format!("http://{}", cfg.api.bind_addr);
+        let http = reqwest::Client::new();
+        if http
+            .get(format!("{base}/api/health"))
+            .send()
+            .await
+            .is_err()
+        {
+            anyhow::bail!(
+                "Naad daemon is not running. Start it first: `naad daemon` (or run naad-daemon with NAAD_DATA_DIR set)."
+            );
+        }
+        let token = read_api_token(data_dir)?;
+        Ok(Self { base, token, http })
+    }
+
+    fn auth_headers(&self) -> reqwest::header::HeaderMap {
+        let mut headers = reqwest::header::HeaderMap::new();
+        headers.insert(
+            "X-Naad-Token",
+            reqwest::header::HeaderValue::from_str(&self.token).expect("api token"),
+        );
+        headers.insert(
+            reqwest::header::CONTENT_TYPE,
+            reqwest::header::HeaderValue::from_static("application/json"),
+        );
+        headers
+    }
+
+    async fn post_empty(&self, path: &str) -> anyhow::Result<()> {
+        let res = self
+            .http
+            .post(format!("{}{}", self.base, path))
+            .headers(self.auth_headers())
+            .send()
+            .await?;
+        if !res.status().is_success() && res.status() != reqwest::StatusCode::NO_CONTENT {
+            let text = res.text().await.unwrap_or_default();
+            anyhow::bail!("API error: {text}");
+        }
+        Ok(())
+    }
+
+    async fn post_json(&self, path: &str, body: serde_json::Value) -> anyhow::Result<serde_json::Value> {
+        let res = self
+            .http
+            .post(format!("{}{}", self.base, path))
+            .headers(self.auth_headers())
+            .json(&body)
+            .send()
+            .await?;
+        if !res.status().is_success() {
+            let text = res.text().await.unwrap_or_default();
+            anyhow::bail!("API error: {text}");
+        }
+        if res.status() == reqwest::StatusCode::NO_CONTENT {
+            return Ok(serde_json::json!(null));
+        }
+        Ok(res.json().await?)
+    }
+}
+
 #[tokio::main]
 async fn main() -> anyhow::Result<()> {
     tracing_subscriber::fmt()
@@ -112,42 +181,44 @@ async fn main() -> anyhow::Result<()> {
             }
         }
         Commands::Listen { action } => {
-            let rt = NaadRuntime::bootstrap(data_dir)?;
+            let cfg = load_config(&data_dir)?;
+            let api = DaemonClient::connect(&data_dir, &cfg).await?;
             match action {
-                ListenAction::Start => rt.start_listening().await?,
-                ListenAction::Pause => {
-                    rt.pause_listening()?;
-                    *rt.listening.blocking_write() = ListeningState::Paused;
-                }
-                ListenAction::Resume => {
-                    rt.resume_listening()?;
-                    *rt.listening.blocking_write() = ListeningState::Listening;
-                }
-                ListenAction::Stop => rt.stop_listening().await?,
+                ListenAction::Start => api.post_empty("/api/listen/start").await?,
+                ListenAction::Pause => api.post_empty("/api/listen/pause").await?,
+                ListenAction::Resume => api.post_empty("/api/listen/resume").await?,
+                ListenAction::Stop => api.post_empty("/api/listen/stop").await?,
             }
             println!("ok");
         }
         Commands::Ask { question } => {
-            let rt = NaadRuntime::bootstrap(data_dir)?;
-            let store = rt.store.lock().unwrap();
-            let resp = ask_naad(&store, &question)?;
-            println!("{}", resp.answer);
+            let cfg = load_config(&data_dir)?;
+            let api = DaemonClient::connect(&data_dir, &cfg).await?;
+            let resp = api
+                .post_json("/api/ask", serde_json::json!({ "question": question }))
+                .await?;
+            println!(
+                "{}",
+                resp.get("answer")
+                    .and_then(|v| v.as_str())
+                    .unwrap_or_default()
+            );
         }
         Commands::Summary { kind } => {
-            let rt = NaadRuntime::bootstrap(data_dir)?;
-            let summary_kind = if kind == "morning" {
-                naad_core::SummaryKind::MorningBriefing
-            } else {
-                naad_core::SummaryKind::EveningDigest
-            };
-            rt.run_summary(summary_kind).await?;
+            let cfg = load_config(&data_dir)?;
+            let api = DaemonClient::connect(&data_dir, &cfg).await?;
+            api.post_json(
+                "/api/summaries/generate",
+                serde_json::json!({ "kind": kind }),
+            )
+            .await?;
             println!("summary generated");
         }
         Commands::Export => {
-            let rt = NaadRuntime::bootstrap(data_dir)?;
-            let store = rt.store.lock().unwrap();
-            naad_core::export::export_snapshot(&store, &rt.data_dir)?;
-            println!("export written to {}/export/", rt.data_dir.display());
+            let cfg = load_config(&data_dir)?;
+            let api = DaemonClient::connect(&data_dir, &cfg).await?;
+            api.post_empty("/api/export").await?;
+            println!("export written to {}/export/", data_dir.display());
         }
         Commands::Config { action } => {
             match action {

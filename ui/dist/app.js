@@ -1,7 +1,13 @@
+let apiToken = document.querySelector('meta[name="naad-api-token"]')?.content || "";
+
 async function api(path, options = {}) {
+  const headers = { "Content-Type": "application/json", ...(options.headers || {}) };
+  if (apiToken) {
+    headers["X-Naad-Token"] = apiToken;
+  }
   const res = await fetch(path, {
-    headers: { "Content-Type": "application/json" },
     ...options,
+    headers,
   });
   if (!res.ok && res.status !== 204) {
     const err = await res.json().catch(() => ({}));
@@ -26,6 +32,9 @@ function setPill(listening) {
 
 async function refreshStatus() {
   const st = await api("/api/status");
+  if (st.api_token && !apiToken) {
+    apiToken = st.api_token;
+  }
   setPill(st.listening);
   document.getElementById("offline-banner").hidden = !st.offline_local_mode;
   document.getElementById("providers").textContent = `STT: ${st.stt} · LLM: ${st.llm}`;

@@ -2,52 +2,71 @@ use std::sync::Arc;
 
 use axum::{
     extract::{Query, State},
-    http::StatusCode,
+    http::{HeaderMap, StatusCode},
     response::IntoResponse,
     routing::{get, post},
     Json, Router,
 };
 use naad_core::{
-    export::export_snapshot, save_config, TaskStatus, ListeningState, SummaryKind,
+    export::export_snapshot, save_config, validate_config, TaskStatus, ListeningState, SummaryKind,
 };
 use naad_extract::ask_naad;
 use naad_pipeline::NaadRuntime;
 use naad_providers::ProviderRegistry;
 use serde::{Deserialize, Serialize};
-use tower_http::cors::CorsLayer;
 use tower_http::services::ServeDir;
 use uuid::Uuid;
+
+use crate::auth::token_matches;
 
 #[derive(Clone)]
 pub struct AppState {
     pub runtime: Arc<NaadRuntime>,
+    pub api_token: Arc<String>,
 }
 
-pub fn router(runtime: NaadRuntime) -> Router {
+pub fn router(runtime: NaadRuntime, api_token: String) -> Router {
     let state = AppState {
         runtime: Arc::new(runtime),
+        api_token: Arc::new(api_token),
     };
     let ui_dir = std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../ui/dist");
     Router::new()
         .route("/api/health", get(health))
         .route("/api/status", get(status))
+        .route("/api/timeline", get(timeline))
+        .route("/api/tasks", get(tasks))
+        .route("/api/events", get(events))
+        .route("/api/summaries/latest", get(latest_summary))
+        .route("/api/config", get(get_config).post(update_config))
         .route("/api/listen/start", post(listen_start))
         .route("/api/listen/pause", post(listen_pause))
         .route("/api/listen/resume", post(listen_resume))
         .route("/api/listen/stop", post(listen_stop))
-        .route("/api/timeline", get(timeline))
-        .route("/api/tasks", get(tasks))
-        .route("/api/tasks/{id}/complete", post(complete_task))
-        .route("/api/events", get(events))
-        .route("/api/summaries/latest", get(latest_summary))
+        .route("/api/tasks/:id/complete", post(complete_task))
         .route("/api/summaries/generate", post(generate_summary))
         .route("/api/ask", post(ask))
-        .route("/api/config", get(get_config).post(update_config))
         .route("/api/privacy/delete-recent", post(delete_recent))
         .route("/api/export", post(export_data))
         .nest_service("/", ServeDir::new(ui_dir).append_index_html_on_directories(true))
-        .layer(CorsLayer::permissive())
         .with_state(state)
+}
+
+fn ensure_mutate_token(st: &AppState, headers: &HeaderMap) -> Result<(), AppError> {
+    if token_matches(st.api_token.as_str(), headers) {
+        Ok(())
+    } else {
+        Err(AppError::unauthorized())
+    }
+}
+
+async fn ensure_read_token(st: &AppState, headers: &HeaderMap) -> Result<(), AppError> {
+    let agents_open = st.runtime.config.read().await.api.enable_local_agents_api;
+    if agents_open || token_matches(st.api_token.as_str(), headers) {
+        Ok(())
+    } else {
+        Err(AppError::unauthorized())
+    }
 }
 
 async fn health() -> impl IntoResponse {
@@ -57,52 +76,81 @@ async fn health() -> impl IntoResponse {
 async fn status(State(st): State<AppState>) -> impl IntoResponse {
     let listening = *st.runtime.listening.read().await;
     let providers = st.runtime.providers.read().await;
+    let agents_api = st.runtime.config.read().await.api.enable_local_agents_api;
     Json(serde_json::json!({
         "listening": listening,
         "offline_local_mode": providers.offline_local_mode,
         "stt": providers.stt.id(),
         "llm": providers.llm.id(),
+        "api_token": st.api_token.as_str(),
+        "enable_local_agents_api": agents_api,
     }))
 }
 
-async fn listen_start(State(st): State<AppState>) -> Result<impl IntoResponse, AppError> {
+async fn listen_start(
+    State(st): State<AppState>,
+    headers: HeaderMap,
+) -> Result<StatusCode, AppError> {
+    ensure_mutate_token(&st, &headers)?;
     st.runtime.start_listening().await?;
     Ok(StatusCode::NO_CONTENT)
 }
 
-async fn listen_pause(State(st): State<AppState>) -> Result<impl IntoResponse, AppError> {
+async fn listen_pause(
+    State(st): State<AppState>,
+    headers: HeaderMap,
+) -> Result<StatusCode, AppError> {
+    ensure_mutate_token(&st, &headers)?;
     st.runtime.pause_listening()?;
     let mut l = st.runtime.listening.write().await;
     *l = ListeningState::Paused;
     Ok(StatusCode::NO_CONTENT)
 }
 
-async fn listen_resume(State(st): State<AppState>) -> Result<impl IntoResponse, AppError> {
+async fn listen_resume(
+    State(st): State<AppState>,
+    headers: HeaderMap,
+) -> Result<StatusCode, AppError> {
+    ensure_mutate_token(&st, &headers)?;
     st.runtime.resume_listening()?;
     let mut l = st.runtime.listening.write().await;
     *l = ListeningState::Listening;
     Ok(StatusCode::NO_CONTENT)
 }
 
-async fn listen_stop(State(st): State<AppState>) -> Result<impl IntoResponse, AppError> {
+async fn listen_stop(
+    State(st): State<AppState>,
+    headers: HeaderMap,
+) -> Result<StatusCode, AppError> {
+    ensure_mutate_token(&st, &headers)?;
     st.runtime.stop_listening().await?;
     Ok(StatusCode::NO_CONTENT)
 }
 
-async fn timeline(State(st): State<AppState>) -> Result<impl IntoResponse, AppError> {
+async fn timeline(
+    State(st): State<AppState>,
+    headers: HeaderMap,
+) -> Result<Json<Vec<naad_core::TranscriptSegment>>, AppError> {
+    ensure_read_token(&st, &headers).await?;
     let store = st.runtime.store.lock().unwrap();
     Ok(Json(store.list_timeline(100)?))
 }
 
-async fn tasks(State(st): State<AppState>) -> Result<impl IntoResponse, AppError> {
+async fn tasks(
+    State(st): State<AppState>,
+    headers: HeaderMap,
+) -> Result<Json<Vec<naad_core::TaskItem>>, AppError> {
+    ensure_read_token(&st, &headers).await?;
     let store = st.runtime.store.lock().unwrap();
     Ok(Json(store.list_tasks(false)?))
 }
 
 async fn complete_task(
     State(st): State<AppState>,
+    headers: HeaderMap,
     axum::extract::Path(id): axum::extract::Path<Uuid>,
-) -> Result<impl IntoResponse, AppError> {
+) -> Result<StatusCode, AppError> {
+    ensure_mutate_token(&st, &headers)?;
     let store = st.runtime.store.lock().unwrap();
     store.update_task_status(id, TaskStatus::Completed)?;
     Ok(StatusCode::NO_CONTENT)
@@ -115,8 +163,10 @@ struct EventsQuery {
 
 async fn events(
     State(st): State<AppState>,
+    headers: HeaderMap,
     Query(q): Query<EventsQuery>,
-) -> Result<impl IntoResponse, AppError> {
+) -> Result<Json<Vec<naad_core::CalendarEvent>>, AppError> {
+    ensure_read_token(&st, &headers).await?;
     let hours = q.hours.unwrap_or(48);
     let from = chrono::Utc::now() - chrono::Duration::hours(hours);
     let to = chrono::Utc::now() + chrono::Duration::hours(hours);
@@ -131,8 +181,10 @@ struct SummaryQuery {
 
 async fn latest_summary(
     State(st): State<AppState>,
+    headers: HeaderMap,
     Query(q): Query<SummaryQuery>,
-) -> Result<impl IntoResponse, AppError> {
+) -> Result<Json<Option<naad_core::DailySummary>>, AppError> {
+    ensure_read_token(&st, &headers).await?;
     let kind = match q.kind.as_deref() {
         Some("morning") => SummaryKind::MorningBriefing,
         Some("evening") => SummaryKind::EveningDigest,
@@ -149,8 +201,10 @@ struct GenerateSummaryBody {
 
 async fn generate_summary(
     State(st): State<AppState>,
+    headers: HeaderMap,
     Json(body): Json<GenerateSummaryBody>,
-) -> Result<impl IntoResponse, AppError> {
+) -> Result<StatusCode, AppError> {
+    ensure_mutate_token(&st, &headers)?;
     let kind = match body.kind.as_deref() {
         Some("morning") => SummaryKind::MorningBriefing,
         _ => SummaryKind::EveningDigest,
@@ -164,20 +218,32 @@ struct AskBody {
     question: String,
 }
 
-async fn ask(State(st): State<AppState>, Json(body): Json<AskBody>) -> Result<impl IntoResponse, AppError> {
+async fn ask(
+    State(st): State<AppState>,
+    headers: HeaderMap,
+    Json(body): Json<AskBody>,
+) -> Result<Json<naad_extract::AskResponse>, AppError> {
+    ensure_mutate_token(&st, &headers)?;
     let store = st.runtime.store.lock().unwrap();
     let resp = ask_naad(&store, &body.question)?;
     Ok(Json(resp))
 }
 
-async fn get_config(State(st): State<AppState>) -> impl IntoResponse {
-    Json(st.runtime.config.read().await.clone())
+async fn get_config(
+    State(st): State<AppState>,
+    headers: HeaderMap,
+) -> Result<Json<naad_core::NaadConfig>, AppError> {
+    ensure_read_token(&st, &headers).await?;
+    Ok(Json(st.runtime.config.read().await.clone()))
 }
 
 async fn update_config(
     State(st): State<AppState>,
+    headers: HeaderMap,
     Json(cfg): Json<naad_core::NaadConfig>,
-) -> Result<impl IntoResponse, AppError> {
+) -> Result<StatusCode, AppError> {
+    ensure_mutate_token(&st, &headers)?;
+    validate_config(&cfg)?;
     save_config(&st.runtime.data_dir, &cfg)?;
     *st.runtime.config.write().await = cfg.clone();
     let mut reg = ProviderRegistry::from_config(&cfg);
@@ -193,14 +259,20 @@ struct DeleteRecentBody {
 
 async fn delete_recent(
     State(st): State<AppState>,
+    headers: HeaderMap,
     Json(body): Json<DeleteRecentBody>,
-) -> Result<impl IntoResponse, AppError> {
+) -> Result<Json<serde_json::Value>, AppError> {
+    ensure_mutate_token(&st, &headers)?;
     let store = st.runtime.store.lock().unwrap();
     let n = store.delete_recent_audio(body.hours as i64)?;
     Ok(Json(serde_json::json!({"deleted_segments": n})))
 }
 
-async fn export_data(State(st): State<AppState>) -> Result<impl IntoResponse, AppError> {
+async fn export_data(
+    State(st): State<AppState>,
+    headers: HeaderMap,
+) -> Result<StatusCode, AppError> {
+    ensure_mutate_token(&st, &headers)?;
     let store = st.runtime.store.lock().unwrap();
     export_snapshot(&store, &st.runtime.data_dir)?;
     Ok(StatusCode::CREATED)
@@ -211,14 +283,31 @@ struct ErrorBody {
     error: String,
 }
 
-struct AppError(anyhow::Error);
+pub struct AppError(anyhow::Error, StatusCode);
+
+impl AppError {
+    fn unauthorized() -> Self {
+        Self(
+            anyhow::anyhow!("missing or invalid X-Naad-Token"),
+            StatusCode::UNAUTHORIZED,
+        )
+    }
+}
 
 impl IntoResponse for AppError {
     fn into_response(self) -> axum::response::Response {
+        let msg = self.0.to_string();
+        let status = if self.1 == StatusCode::UNAUTHORIZED {
+            self.1
+        } else if msg.contains("bind_addr") || msg.contains("whisper") {
+            StatusCode::BAD_REQUEST
+        } else {
+            self.1
+        };
         (
-            StatusCode::INTERNAL_SERVER_ERROR,
+            status,
             Json(ErrorBody {
-                error: self.0.to_string(),
+                error: msg,
             }),
         )
             .into_response()
@@ -230,6 +319,45 @@ where
     E: Into<anyhow::Error>,
 {
     fn from(err: E) -> Self {
-        Self(err.into())
+        Self(err.into(), StatusCode::INTERNAL_SERVER_ERROR)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use axum::body::Body;
+    use axum::http::{Request, StatusCode};
+    use tower::ServiceExt;
+
+    use super::*;
+
+    #[tokio::test]
+    async fn task_complete_route_accepts_uuid_path() {
+        let dir = tempfile::tempdir().unwrap();
+        let runtime = NaadRuntime::bootstrap(dir.path().to_path_buf()).unwrap();
+        let token = {
+            let store = runtime.store.lock().unwrap();
+            naad_core::load_or_create_api_token(dir.path(), &store).unwrap()
+        };
+        let app = router(runtime, token.clone());
+        let id = Uuid::new_v4();
+
+        let req = Request::builder()
+            .method("POST")
+            .uri(format!("/api/tasks/{id}/complete"))
+            .header("x-naad-token", "wrong")
+            .body(Body::empty())
+            .unwrap();
+        let res = app.clone().oneshot(req).await.unwrap();
+        assert_eq!(res.status(), StatusCode::UNAUTHORIZED);
+
+        let req = Request::builder()
+            .method("POST")
+            .uri(format!("/api/tasks/{id}/complete"))
+            .header("x-naad-token", &token)
+            .body(Body::empty())
+            .unwrap();
+        let res = app.oneshot(req).await.unwrap();
+        assert_eq!(res.status(), StatusCode::NO_CONTENT);
     }
 }

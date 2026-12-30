@@ -45,15 +45,19 @@ impl Notifier for DesktopNotifier {
         }
         #[cfg(target_os = "windows")]
         {
+            let title_ps = ps_single_quote(title);
+            let body_ps = ps_single_quote(body);
             let script = format!(
                 "[Windows.UI.Notifications.ToastNotificationManager, Windows.UI.Notifications, ContentType = WindowsRuntime] | Out-Null; \
+                 [Windows.Data.Xml.Dom.XmlDocument, Windows.Data.Xml.Dom.XmlDocument, ContentType = WindowsRuntime] | Out-Null; \
                  $template = [Windows.UI.Notifications.ToastNotificationManager]::GetTemplateContent([Windows.UI.Notifications.ToastTemplateType]::ToastText02); \
-                 $xml = [xml]$template.GetXml(); $xml.toast.visual.binding.text[0].AppendChild($xml.CreateTextNode('{}')) | Out-Null; \
-                 $xml.toast.visual.binding.text[1].AppendChild($xml.CreateTextNode('{}')) | Out-Null; \
-                 $toast = [Windows.UI.Notifications.ToastNotification]::new($template); \
-                 [Windows.UI.Notifications.ToastNotificationManager]::CreateToastNotifier('Naad').Show($toast);",
-                title.replace('\'', "''"),
-                body.replace('\'', "''")
+                 $xml = [xml]$template.GetXml(); \
+                 $xml.toast.visual.binding.text[0].InnerText = '{title_ps}'; \
+                 $xml.toast.visual.binding.text[1].InnerText = '{body_ps}'; \
+                 $doc = [Windows.Data.Xml.Dom.XmlDocument]::new(); \
+                 $doc.LoadXml($xml.OuterXml); \
+                 $toast = [Windows.UI.Notifications.ToastNotification]::new($doc); \
+                 [Windows.UI.Notifications.ToastNotificationManager]::CreateToastNotifier('Naad').Show($toast);"
             );
             let _ = Command::new("powershell")
                 .args(["-NoProfile", "-Command", &script])
@@ -63,6 +67,11 @@ impl Notifier for DesktopNotifier {
         }
         LogNotifier.notify(title, body).await
     }
+}
+
+#[cfg(target_os = "windows")]
+fn ps_single_quote(value: &str) -> String {
+    value.replace('\'', "''").replace(['\r', '\n'], " ")
 }
 
 pub fn build_notifier(cfg: &NaadConfig) -> Box<dyn Notifier> {

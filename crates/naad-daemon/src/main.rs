@@ -1,9 +1,10 @@
 mod api;
+mod auth;
 
 use std::net::SocketAddr;
 use std::path::PathBuf;
 
-use naad_core::default_data_dir;
+use naad_core::{default_data_dir, load_or_create_api_token, validate_config};
 use naad_pipeline::NaadRuntime;
 use tracing_subscriber::EnvFilter;
 
@@ -17,6 +18,14 @@ async fn main() -> anyhow::Result<()> {
         .map(PathBuf::from)
         .or_else(|_| default_data_dir())?;
     let runtime = NaadRuntime::bootstrap(data_dir)?;
+    {
+        let cfg = runtime.config.read().await;
+        validate_config(&cfg)?;
+    }
+    let api_token = {
+        let store = runtime.store.lock().unwrap();
+        load_or_create_api_token(&runtime.data_dir, &store)?
+    };
     let bind: SocketAddr = runtime
         .config
         .read()
@@ -25,7 +34,7 @@ async fn main() -> anyhow::Result<()> {
         .bind_addr
         .parse()?;
 
-    let app = api::router(runtime);
+    let app = api::router(runtime, api_token);
   tracing::info!(%bind, "naad daemon listening");
     let listener = tokio::net::TcpListener::bind(bind).await?;
     axum::serve(listener, app).await?;

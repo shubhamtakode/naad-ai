@@ -14,6 +14,12 @@ use uuid::Uuid;
 
 use crate::segment_processor::{persist_segment, process_segment_parts, SegmentJob};
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum CaptureStartAction {
+    ResumedFromPause,
+    AlreadyListening,
+}
+
 pub struct NaadRuntime {
     pub data_dir: PathBuf,
     pub config: Arc<RwLock<NaadConfig>>,
@@ -44,11 +50,39 @@ impl NaadRuntime {
     }
 
     pub async fn start_listening(&self) -> anyhow::Result<()> {
+        let listening_state = *self.listening.read().await;
+        let capture_action = {
+            let mut guard = self.capture.lock().unwrap();
+            match guard.as_ref() {
+                Some(c) if c.is_paused() => {
+                    c.resume();
+                    Some(CaptureStartAction::ResumedFromPause)
+                }
+                Some(_) if listening_state == ListeningState::Listening => {
+                    Some(CaptureStartAction::AlreadyListening)
+                }
+                Some(_) => {
+                    let old = guard.take().expect("capture present");
+                    drop(guard);
+                    old.stop();
+                    None
+                }
+                None => None,
+            }
+        };
+        if matches!(
+            capture_action,
+            Some(CaptureStartAction::ResumedFromPause | CaptureStartAction::AlreadyListening)
+        ) {
+            if capture_action == Some(CaptureStartAction::ResumedFromPause) {
+                let mut listen = self.listening.write().await;
+                *listen = ListeningState::Listening;
+            }
+            return Ok(());
+        }
+
         {
             let mut listen = self.listening.write().await;
-            if *listen == ListeningState::Listening {
-                return Ok(());
-            }
             *listen = ListeningState::Listening;
         }
 
@@ -78,6 +112,7 @@ impl NaadRuntime {
         let store = self.store.clone();
         let providers = self.providers.clone();
         let listening = self.listening.clone();
+        let capture = self.capture.clone();
         let sid = *session_id;
         tokio::spawn(async move {
             while let Ok(event) = rx.recv() {
@@ -119,7 +154,17 @@ impl NaadRuntime {
                             }
                         }
                         let mut l = listening.write().await;
-                        *l = ListeningState::Listening;
+                        let paused = capture
+                            .lock()
+                            .unwrap()
+                            .as_ref()
+                            .map(|c| c.is_paused())
+                            .unwrap_or(true);
+                        *l = if paused {
+                            ListeningState::Paused
+                        } else {
+                            ListeningState::Listening
+                        };
                     }
                     CaptureEvent::Status(msg) => info!(msg, "capture status"),
                 }
@@ -145,6 +190,10 @@ impl NaadRuntime {
     pub async fn stop_listening(&self) -> anyhow::Result<()> {
         if let Some(c) = self.capture.lock().unwrap().take() {
             c.stop();
+        }
+        if let Some(sid) = self.session_id.lock().unwrap().take() {
+            let store = self.store.lock().unwrap();
+            store.close_session(sid)?;
         }
         let mut listen = self.listening.write().await;
         *listen = ListeningState::Paused;

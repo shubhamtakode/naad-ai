@@ -12,7 +12,6 @@ path = "src/main.rs"
 anyhow.workspace = true
 clap.workspace = true
 naad-core = { path = "../naad-core" }
-naad-extract = { path = "../naad-extract" }
 naad-pipeline = { path = "../naad-pipeline" }
 reqwest = { version = "0.12", default-features = false, features = ["json", "rustls-tls", "blocking"] }
 serde_json.workspace = true

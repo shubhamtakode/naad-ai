@@ -48,7 +48,7 @@ impl Store {
 
             CREATE TABLE IF NOT EXISTS transcript_segments (
                 id TEXT PRIMARY KEY NOT NULL,
-                audio_segment_id TEXT NOT NULL REFERENCES audio_segments(id),
+                audio_segment_id TEXT NOT NULL REFERENCES audio_segments(id) ON DELETE CASCADE,
                 source TEXT NOT NULL,
                 text TEXT NOT NULL,
                 started_at TEXT NOT NULL,
@@ -465,24 +465,88 @@ impl Store {
 
     pub fn delete_recent_audio(&self, hours: i64) -> anyhow::Result<u64> {
         let cutoff = (Utc::now() - chrono::Duration::hours(hours)).to_rfc3339();
-        let mut paths = Vec::new();
+        let tx = self.conn.unchecked_transaction()?;
+        let mut segment_ids: Vec<String> = Vec::new();
+        let mut wav_paths: Vec<String> = Vec::new();
         {
-            let mut stmt = self.conn.prepare(
-                "SELECT wav_path FROM audio_segments WHERE started_at >= ?1",
+            let mut stmt = tx.prepare(
+                "SELECT id, wav_path FROM audio_segments WHERE started_at >= ?1",
             )?;
-            let rows = stmt.query_map([&cutoff], |r| r.get::<_, String>(0))?;
-            for p in rows.flatten() {
-                paths.push(p);
+            let rows = stmt.query_map([&cutoff], |r| {
+                Ok((r.get::<_, String>(0)?, r.get::<_, String>(1)?))
+            })?;
+            for row in rows.flatten() {
+                segment_ids.push(row.0);
+                wav_paths.push(row.1);
             }
         }
-        for p in &paths {
-            let _ = std::fs::remove_file(p);
+        for id in &segment_ids {
+            tx.execute(
+                "DELETE FROM transcript_fts WHERE audio_segment_id = ?1",
+                [id],
+            )?;
         }
-        let deleted = self.conn.execute(
+        tx.execute(
+            "DELETE FROM transcript_segments WHERE audio_segment_id IN (
+                SELECT id FROM audio_segments WHERE started_at >= ?1
+             )",
+            [&cutoff],
+        )?;
+        let deleted = tx.execute(
             "DELETE FROM audio_segments WHERE started_at >= ?1",
             [&cutoff],
         )? as u64;
+        tx.commit()?;
+        for path in wav_paths {
+            let _ = std::fs::remove_file(path);
+        }
         Ok(deleted)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use chrono::Utc;
+    use uuid::Uuid;
+
+    #[test]
+    fn delete_recent_audio_removes_transcripts_and_wav() {
+        let dir = tempfile::tempdir().unwrap();
+        let store = Store::open(dir.path()).unwrap();
+        let session = store.open_session(None).unwrap();
+        let wav_path = dir.path().join("audio").join("seg.wav");
+        std::fs::write(&wav_path, b"fake-wav").unwrap();
+
+        let audio_id = Uuid::new_v4();
+        let now = Utc::now();
+        let seg = AudioSegment {
+            id: audio_id,
+            session_id: session.id,
+            source: AudioSource::Me,
+            kind: SegmentKind::VoiceNote,
+            started_at: now,
+            ended_at: now,
+            wav_path: wav_path.to_string_lossy().into_owned(),
+            duration_ms: 100,
+        };
+        store.insert_audio_segment(&seg).unwrap();
+
+        let transcript = TranscriptSegment {
+            id: Uuid::new_v4(),
+            audio_segment_id: audio_id,
+            source: AudioSource::Me,
+            text: "remember the budget".into(),
+            started_at: now,
+            confidence: Some(0.9),
+        };
+        store.insert_transcript(&transcript).unwrap();
+        assert_eq!(store.list_timeline(10).unwrap().len(), 1);
+
+        let deleted = store.delete_recent_audio(1).unwrap();
+        assert_eq!(deleted, 1);
+        assert_eq!(store.list_timeline(10).unwrap().len(), 0);
+        assert!(!wav_path.exists());
     }
 }
 
