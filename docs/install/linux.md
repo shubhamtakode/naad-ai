@@ -12,8 +12,10 @@
 
 ```bash
 sudo apt update
-sudo apt install -y build-essential pkg-config libasound2-dev
+sudo apt install -y build-essential pkg-config libasound2-dev zstd
 ```
+
+`zstd` is required by the [Ollama Linux install script](https://ollama.com/download) on recent bundles.
 
 ### Fedora / RHEL-like
 
@@ -43,10 +45,12 @@ sudo pacman -S base-devel alsa-lib
 From the repo root after [shared steps](../INSTALLATION.md):
 
 ```bash
-cargo build --release
+cargo build --release --features tinyasr
 export NAAD_DATA_DIR="${NAAD_DATA_DIR:-$HOME/.local/share/naad}"
 ./target/release/naad-daemon
 ```
+
+If Ollama was installed via the curl script but **systemd is not running** (containers, some CI VMs), start the API manually: `ollama serve` in a separate terminal or tmux session before `ollama pull`.
 
 ### Desktop notifications
 

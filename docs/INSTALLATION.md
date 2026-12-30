@@ -53,20 +53,29 @@ Use the same layout on Windows (`models\` next to your config or use absolute pa
 ### 2b. Language model (`.tzf`)
 
 1. Open [HuggingFace TinyASR](https://huggingface.co/TelegramMessenger/TinyASR) or the [tinyasr repo `models/`](https://github.com/dkaraush/tinyasr/tree/master/models).  
-2. Download a language pack, e.g. `en-ru-uk.tzf.gz`.  
+2. Download a language pack, e.g. `en-ru-uk.tzf.gz` (on HuggingFace these files live under the repo’s **`models/`** directory, not the repo root).  
 3. **Gunzip** to a plain `.tzf` (the library does not read `.gz` via `load_file`):
 
    ```bash
-   gunzip -k en-ru-uk.tzf.gz   # Linux/macOS
-   mv en-ru-uk.tzf models/
+   curl -fsSL -L -o models/en-ru-uk.tzf.gz \
+     "https://huggingface.co/TelegramMessenger/TinyASR/resolve/main/models/en-ru-uk.tzf.gz"
+   gunzip -f models/en-ru-uk.tzf.gz
    ```
+
+   Or download manually, then `gunzip -k en-ru-uk.tzf.gz` and `mv en-ru-uk.tzf models/`.
 
    On Windows, use 7-Zip or `wsl gunzip` to produce `models\en-ru-uk.tzf`.
 
 ### 2c. Silero VAD (`silero_vad.onnx`)
 
-1. Obtain **Silero VAD** ONNX (v5 or v6), e.g. from [snakers4/silero-vad](https://github.com/snakers4/silero-vad).  
-2. Place the file at `models/silero_vad.onnx`.
+1. Use **`silero_vad.onnx.gz`** from the same [TinyASR HuggingFace `models/`](https://huggingface.co/TelegramMessenger/TinyASR/tree/main/models) tree (matches what tinyasr ships), or obtain Silero VAD ONNX (v5 or v6) from [snakers4/silero-vad](https://github.com/snakers4/silero-vad).  
+2. Gunzip if needed and place the file at `models/silero_vad.onnx`:
+
+   ```bash
+   curl -fsSL -L -o models/silero_vad.onnx.gz \
+     "https://huggingface.co/TelegramMessenger/TinyASR/resolve/main/models/silero_vad.onnx.gz"
+   gunzip -f models/silero_vad.onnx.gz
+   ```
 
 Details and alternatives: [TINYASR.md](TINYASR.md).
 
@@ -97,10 +106,10 @@ Naad calls `http://127.0.0.1:11434/api/generate` with `providers.ollama_model` (
 ## Step 4 — Build Naad
 
 ```bash
-cargo build --release
+cargo build --release --features tinyasr
 ```
 
-First build compiles tinyasr and dependencies; expect a few minutes.
+The default workspace build omits tinyasr unless you pass `--features tinyasr` (see [TINYASR.md](TINYASR.md)). First build with tinyasr compiles Zipformer/ONNX dependencies; expect a few minutes.
 
 Binaries:
 
