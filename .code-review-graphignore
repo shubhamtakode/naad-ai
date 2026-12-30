@@ -1,0 +1,18 @@
+# Build output
+target/**
+
+# Bundled frontend (large, low signal for Rust graph)
+ui/dist/**
+ui/node_modules/**
+
+# Audio / model weights
+**/*.wav
+**/*.mp3
+**/*.flac
+**/*.tzf
+**/*.onnx
+**/*.bin
+**/*.gguf
+
+# Graph storage (avoid self-indexing)
+.code-review-graph/**

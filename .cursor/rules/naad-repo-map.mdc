@@ -1,0 +1,14 @@
+---
+description: Naad repo boundaries and token-efficient search habits for agents
+alwaysApply: true
+---
+
+Read [AGENTS.md](../../AGENTS.md) for crate boundaries and entry points before wide file reads.
+
+- **Daemon / API**: `crates/naad-daemon/`
+- **Pipeline (listen → STT → extract)**: `crates/naad-pipeline/`
+- **STT & LLM providers**: `crates/naad-providers/src/stt.rs`, `llm.rs`, `registry.rs`
+- **Extraction / summaries**: `crates/naad-extract/`
+- **Storage / config**: `crates/naad-core/`
+
+When the **Code Review Graph** MCP (`Code-review-graph` / `code-review-graph`) is available, prefer graph tools (`get_impact_radius_tool`, `query_graph_tool`, `get_review_context_tool`) over loading entire crates. Do not index or read `target/`, `ui/dist/` unless editing UI, or user audio under runtime data dirs.

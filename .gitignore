@@ -4,3 +4,9 @@
 ui/node_modules/
 .env
 *.wav
+
+# Local code-review-graph database (see docs/CONTRIBUTING.md)
+.code-review-graph/
+
+# Optional per-developer MCP overlay (use mcp.json.example)
+.cursor/mcp.json

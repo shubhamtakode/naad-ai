@@ -1,0 +1,24 @@
+# Rust / build
+target/
+**/*.rs.bk
+
+# Static UI bundle (read only when editing UI)
+ui/dist/
+ui/node_modules/
+
+# Local runtime artifacts (if ever copied into the tree)
+*.wav
+*.mp3
+*.flac
+**/*.tzf
+**/*.onnx
+**/*.bin
+**/*.gguf
+**/*.safetensors
+
+# Code graph local DB (regenerate with code-review-graph build)
+.code-review-graph/
+
+# Secrets / env
+.env
+.env.*
