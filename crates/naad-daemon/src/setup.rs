@@ -1,6 +1,8 @@
 use std::io::{Read, Write};
 use std::path::Path;
 
+use crate::api::{ensure_mutate_token, AppError, AppState};
+use crate::auth::is_loopback_host;
 use axum::{extract::State, http::HeaderMap, response::IntoResponse, Json};
 use flate2::read::GzDecoder;
 use naad_core::{
@@ -13,8 +15,6 @@ use naad_providers::ProviderRegistry;
 use reqwest::redirect::Policy;
 use reqwest::Client;
 use std::time::Duration;
-use crate::api::{ensure_mutate_token, AppError, AppState};
-use crate::auth::is_loopback_host;
 
 #[derive(serde::Serialize)]
 pub struct SetupStatusResponse {
