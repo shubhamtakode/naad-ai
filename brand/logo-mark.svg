@@ -1,0 +1,10 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" fill="none" role="img" aria-label="Naad">
+  <rect width="512" height="512" rx="112" fill="#1a222c"/>
+  <circle cx="256" cy="192" r="48" fill="#5ec4a8"/>
+  <path
+    d="M128 320c64-128 192-128 256 0"
+    stroke="#5ec4a8"
+    stroke-width="40"
+    stroke-linecap="round"
+  />
+</svg>
