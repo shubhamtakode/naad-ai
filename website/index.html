@@ -8,12 +8,6 @@
       name="description"
       content="Naad captures voice on your machine, transcribes with on-device models, and extracts tasks with a local LLM. Windows and Linux."
     />
-    <link rel="preconnect" href="https://fonts.googleapis.com" />
-    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
-    <link
-      href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans:wght@400;500;600;700&family=IBM+Plex+Mono:wght@400;500&display=swap"
-      rel="stylesheet"
-    />
     <link rel="stylesheet" href="css/site.css" />
     <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='8' fill='%231a222c'/%3E%3Cpath d='M8 20c4-8 12-8 16 0' stroke='%235ec4a8' stroke-width='2.5' fill='none' stroke-linecap='round'/%3E%3Ccircle cx='16' cy='12' r='3' fill='%235ec4a8'/%3E%3C/svg%3E" />
   </head>
@@ -145,13 +139,15 @@
           >
           <div class="download-notes">
             <h3>Linux</h3>
-            <pre><code>tar -xzf naad-*-linux-x64.tar.gz
+            <pre><code>tar -xzf naad-*-linux-x86_64.tar.gz
 cd naad-*/
 ./install.sh</code></pre>
             <h3>Windows</h3>
             <p>
-              Extract the zip, run <code>naad-daemon.exe</code>, then
-              <code>naad.exe ui</code> for the setup wizard.
+              Extract the zip, open the <code>naad-*/</code> folder, then run
+              <code>bin\naad-daemon.exe</code> and <code>bin\naad.exe ui</code>
+              (set <code>NAAD_RESOURCE_DIR</code> to the <code>resources</code>
+              folder if you move the install).
             </p>
             <p class="fine">
               Full steps:

@@ -7,13 +7,13 @@ Naad is **local-first**: after install, a short **setup wizard** downloads speec
 ## Official releases
 
 1. Open [GitHub Releases](https://github.com/shubhamtakode/naad-ai/releases) for your platform.
-2. Download the latest **`naad-*-linux-x64.tar.gz`** or **`naad-*-windows-x64.zip`**.
+2. Download the latest **`naad-*-linux-x86_64.tar.gz`** or **`naad-*-windows-x64.zip`**.
 3. Extract and run the installer script (Linux) or follow the `README` inside the bundle (Windows).
 
 ### Linux (quick)
 
 ```bash
-tar -xzf naad-*-linux-x64.tar.gz
+tar -xzf naad-*-linux-x86_64.tar.gz
 cd naad-*/
 ./install.sh
 ```
@@ -30,11 +30,12 @@ Your browser opens **http://127.0.0.1:9473/setup.html** on first launch.
 
 ### Windows (quick)
 
-1. Extract the zip to a folder (e.g. `C:\Program Files\Naad`).
-2. Run `naad-daemon.exe` once (installer shortcuts are coming in the desktop app).
-3. Run `naad.exe ui` to open the setup wizard.
+1. Extract the zip (e.g. to `C:\Program Files\Naad`).
+2. Open the `naad-*/` folder inside the zip.
+3. Run `bin\naad-daemon.exe` once (installer shortcuts are coming in the desktop app).
+4. Run `bin\naad.exe ui` to open the setup wizard.
 
-Set **NAAD_RESOURCE_DIR** to the `resources` folder next to the binaries if you move the install.
+Set **NAAD_RESOURCE_DIR** to the `resources` folder next to `bin` if you move the install.
 
 ## First-run wizard
 
