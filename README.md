@@ -1,5 +1,7 @@
 # Naad
 
+**Website:** [shubhamtakode.github.io/naad-ai](https://shubhamtakode.github.io/naad-ai/) (GitHub Pages)
+
 **Naad** is a cross-platform (Windows and Linux), **local-first** personal AI assistant: an ambient second brain that captures voice and meeting audio, transcribes with on-device models, extracts tasks and calendar hints via a local LLM, generates daily summaries, and answers questions over your transcripts.
 
 ## Architecture (short)
